@@ -18,6 +18,7 @@ import { auth } from '../firebase'
 import { db, getMode, newId, setMode, type Mode } from './db'
 import { defaultScales } from './grading'
 import { seedDemo } from './seed'
+import { adoptInvitation } from './bootstrap'
 import type { Organization, OrgType, Role, UserProfile } from '../types'
 
 export interface Session {
@@ -99,8 +100,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setReady(true)
           return
         }
-        const p = await db.get<UserProfile>('users', user.uid)
+        let p = await db.get<UserProfile>('users', user.uid)
         if (!alive) return
+        if (!p && user.email) {
+          // an admin may have invited this address beforehand
+          p = await adoptInvitation(user.email, user.uid)
+        }
         if (p) {
           setProfile(p)
           setOrg(await db.get<Organization>('organizations', p.orgId))

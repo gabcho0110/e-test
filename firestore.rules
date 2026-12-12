@@ -75,7 +75,9 @@ service cloud.firestore {
       allow read: if signedIn() && (
         uid == request.auth.uid ||
         isPlatform() ||
-        (isStaff() && sameOrg(resource.data))
+        (isStaff() && sameOrg(resource.data)) ||
+        // a person may read the profile that was pre-created for their e-mail
+        (resource.data.email == request.auth.token.email)
       );
       allow create: if signedIn() && (
         uid == request.auth.uid ||

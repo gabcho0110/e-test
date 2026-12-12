@@ -37,6 +37,32 @@ export async function hasProfile(uid: string) {
   return snap.exists()
 }
 
+/**
+ * If an administrator already invited this e-mail (Users → Нов потребител),
+ * the invited profile is adopted instead of creating a new organisation.
+ */
+export async function adoptInvitation(email: string, uid: string): Promise<UserProfile | null> {
+  if (!email) return null
+  try {
+    const rows = await db.list<UserProfile>('users', { where: [['email', '==', email]] })
+    const invite = rows.find((r) => r.id !== uid && r.status !== 'merged')
+    if (!invite) return null
+    const profile: UserProfile = {
+      ...invite,
+      id: uid,
+      status: 'active',
+      displayName: invite.displayName || email.split('@')[0],
+      lastLoginAt: new Date().toISOString(),
+    }
+    await db.create<UserProfile>('users', profile)
+    // best effort — only an admin may update somebody else's document
+    await db.update('users', invite.id, { status: 'merged' }).catch(() => {})
+    return profile
+  } catch {
+    return null
+  }
+}
+
 export async function bootstrapTenant({ name, type, seed }: BootstrapInput): Promise<string> {
   const user = auth.currentUser
   if (!user) throw new Error('Няма активна сесия.')

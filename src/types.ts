@@ -48,7 +48,7 @@ export interface UserProfile {
   email: string
   displayName: string
   role: Role
-  status: 'active' | 'invited' | 'suspended'
+  status: 'active' | 'invited' | 'suspended' | 'merged'
   groupIds: string[]
   faculty?: string
   studentNumber?: string

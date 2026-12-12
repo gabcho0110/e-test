@@ -52,7 +52,10 @@ export default function UsersPage() {
   const canManage = can(session?.role, 'manage')
 
   const filtered = useMemo(() => {
-    let list = users.data
+    const claimed = new Set(users.data.filter((u) => u.status !== 'invited').map((u) => u.email))
+    let list = users.data.filter(
+      (u) => u.status !== 'merged' && !(u.status === 'invited' && claimed.has(u.email)),
+    )
     if (tab === 'staff') list = list.filter((u) => u.role !== 'student')
     if (tab === 'students') list = list.filter((u) => u.role === 'student')
     if (roleFilter !== 'all') list = list.filter((u) => u.role === roleFilter)

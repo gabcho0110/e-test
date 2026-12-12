@@ -4,6 +4,7 @@ import { useAuth, can } from '../lib/auth'
 import { rolesOf, primaryRole } from '../lib/roles'
 import { useOrgContext } from '../lib/hooks'
 import { db, newId } from '../lib/db'
+import { UserDetails } from '../components/UserDetails'
 import { cn, downloadCsv, fmtDate, parseCsv, relativeTime, roleBadgeTone } from '../lib/utils'
 import { ROLE_LABELS, ROLE_HINTS, GROUP_KIND_LABELS, type Group, type GroupKind, type Role, type UserProfile } from '../types'
 import {
@@ -40,12 +41,13 @@ const emptyUser = (orgId: string): UserProfile => ({
 
 export default function UsersPage() {
   const { session, org } = useAuth()
-  const { users, groups } = useOrgContext()
+  const { users, groups, exams, attempts, certificates } = useOrgContext()
   const toast = useToast()
   const [tab, setTab] = useState<'all' | 'staff' | 'students' | 'groups'>('all')
   const [q, setQ] = useState('')
   const [roleFilter, setRoleFilter] = useState<'all' | Role>('all')
   const [editing, setEditing] = useState<UserProfile | null>(null)
+  const [viewing, setViewing] = useState<UserProfile | null>(null)
   const [deleting, setDeleting] = useState<UserProfile | null>(null)
   const [groupModal, setGroupModal] = useState<Group | null>(null)
   const [importOpen, setImportOpen] = useState(false)
@@ -274,7 +276,12 @@ export default function UsersPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filtered.slice(0, 100).map((u) => (
-                    <tr key={u.id} className="row-hover">
+                    <tr
+                      key={u.id}
+                      className="row-hover cursor-pointer"
+                      onClick={() => setViewing(u)}
+                      title="Виж подробни данни"
+                    >
                       <td className="td">
                         <div className="flex items-center gap-2.5">
                           <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-slate-100 text-[11px] font-semibold text-slate-600">
@@ -312,7 +319,7 @@ export default function UsersPage() {
                         </Badge>
                       </td>
                       <td className="td whitespace-nowrap text-[12px] text-slate-500">{relativeTime(u.lastLoginAt)}</td>
-                      <td className="td text-right">
+                      <td className="td text-right" onClick={(e) => e.stopPropagation()}>
                         {canManage && (
                           <div className="flex justify-end gap-1">
                             <IconButton label="Редакция" onClick={() => setEditing(u)}>
@@ -445,6 +452,24 @@ export default function UsersPage() {
           </div>
         )}
       </Modal>
+
+      {/* detailed profile */}
+      <UserDetails
+        user={viewing}
+        groups={groups.data}
+        exams={exams.data}
+        attempts={attempts.data}
+        certificates={certificates.data}
+        onClose={() => setViewing(null)}
+        onEdit={
+          canManage
+            ? (u) => {
+                setViewing(null)
+                setEditing(u)
+              }
+            : undefined
+        }
+      />
 
       {/* group modal */}
       <Modal

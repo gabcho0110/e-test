@@ -10,7 +10,7 @@ export default function Onboarding() {
   const toast = useToast()
   const [name, setName] = useState('')
   const [type, setType] = useState<OrgType>('school')
-  const [seed, setSeed] = useState(true)
+  const [seed, setSeed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 

@@ -1,10 +1,11 @@
 import { useMemo, useRef, useState } from 'react'
 import { Download, Plus, Search, Trash2, Upload, UserPlus, Users as UsersIcon, Layers, Pencil } from 'lucide-react'
 import { useAuth, can } from '../lib/auth'
+import { rolesOf, primaryRole } from '../lib/roles'
 import { useOrgContext } from '../lib/hooks'
 import { db, newId } from '../lib/db'
-import { downloadCsv, fmtDate, parseCsv, relativeTime, roleBadgeTone } from '../lib/utils'
-import { ROLE_LABELS, GROUP_KIND_LABELS, type Group, type GroupKind, type Role, type UserProfile } from '../types'
+import { cn, downloadCsv, fmtDate, parseCsv, relativeTime, roleBadgeTone } from '../lib/utils'
+import { ROLE_LABELS, ROLE_HINTS, GROUP_KIND_LABELS, type Group, type GroupKind, type Role, type UserProfile } from '../types'
 import {
   Badge,
   Button,
@@ -30,6 +31,7 @@ const emptyUser = (orgId: string): UserProfile => ({
   email: '',
   displayName: '',
   role: 'student',
+  roles: ['student'],
   status: 'invited',
   groupIds: [],
   createdAt: new Date().toISOString(),
@@ -49,16 +51,16 @@ export default function UsersPage() {
   const [importOpen, setImportOpen] = useState(false)
   const [importText, setImportText] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
-  const canManage = can(session?.role, 'manage')
+  const canManage = can(session?.roles, 'manage')
 
   const filtered = useMemo(() => {
     const claimed = new Set(users.data.filter((u) => u.status !== 'invited').map((u) => u.email))
     let list = users.data.filter(
       (u) => u.status !== 'merged' && !(u.status === 'invited' && claimed.has(u.email)),
     )
-    if (tab === 'staff') list = list.filter((u) => u.role !== 'student')
-    if (tab === 'students') list = list.filter((u) => u.role === 'student')
-    if (roleFilter !== 'all') list = list.filter((u) => u.role === roleFilter)
+    if (tab === 'staff') list = list.filter((u) => !rolesOf(u).includes('student'))
+    if (tab === 'students') list = list.filter((u) => rolesOf(u).includes('student'))
+    if (roleFilter !== 'all') list = list.filter((u) => rolesOf(u).includes(roleFilter))
     if (q.trim()) {
       const s = q.toLowerCase()
       list = list.filter(
@@ -72,12 +74,15 @@ export default function UsersPage() {
   }, [users.data, tab, roleFilter, q])
 
   const saveUser = async (u: UserProfile) => {
+    // `role` is always kept in sync with the (possibly multiple) `roles`
+    const roles = rolesOf(u)
+    const payload: UserProfile = { ...u, roles, role: primaryRole(roles) }
     try {
       if (u.id) {
-        await db.update('users', u.id, { ...u })
+        await db.update('users', u.id, { ...payload })
         toast('Потребителят е обновен')
       } else {
-        await db.create('users', { ...u, id: newId('u') })
+        await db.create('users', { ...payload, id: newId('u') })
         toast('Потребителят е добавен')
       }
       setEditing(null)
@@ -95,6 +100,10 @@ export default function UsersPage() {
       displayName: r.name || r.име || r.displayName || r.email,
       email: r.email || r.имейл || '',
       role: (r.role || r.роля || 'student') as Role,
+      roles: (r.roles || r.роли || r.role || r.роля || 'student')
+        .split(/[|,;/]+/)
+        .map((x) => x.trim())
+        .filter((x): x is Role => x in ROLE_LABELS),
       status: 'invited',
       studentNumber: r.number || r.номер || '',
       groupIds: [],
@@ -112,6 +121,7 @@ export default function UsersPage() {
         name: u.displayName,
         email: u.email,
         role: u.role,
+        roles: rolesOf(u).join('|'),
         status: u.status,
         groups: u.groupIds.map((g) => groups.data.find((x) => x.id === g)?.name ?? g).join(' | '),
         studentNumber: u.studentNumber ?? '',
@@ -129,8 +139,8 @@ export default function UsersPage() {
 
   const counts = {
     all: users.data.length,
-    staff: users.data.filter((u) => u.role !== 'student').length,
-    students: users.data.filter((u) => u.role === 'student').length,
+    staff: users.data.filter((u) => !rolesOf(u).includes('student')).length,
+    students: users.data.filter((u) => rolesOf(u).includes('student')).length,
     groups: groups.data.length,
   }
 
@@ -277,7 +287,13 @@ export default function UsersPage() {
                         </div>
                       </td>
                       <td className="td">
-                        <Badge tone={roleBadgeTone(u.role) as never}>{ROLE_LABELS[u.role]}</Badge>
+                        <div className="flex flex-wrap gap-1">
+                          {rolesOf(u).map((r) => (
+                            <Badge key={r} tone={roleBadgeTone(r) as never}>
+                              {ROLE_LABELS[r]}
+                            </Badge>
+                          ))}
+                        </div>
                       </td>
                       <td className="td">
                         <div className="flex flex-wrap gap-1">
@@ -333,7 +349,7 @@ export default function UsersPage() {
         open={!!editing}
         onClose={() => setEditing(null)}
         title={editing?.id ? 'Редакция на потребител' : 'Нов потребител'}
-        subtitle="Ролята определя достъпа до модулите на платформата."
+        subtitle="Един потребител може да има няколко роли — достъпът е сборът от правата им."
         footer={
           <>
             <Button variant="outline" onClick={() => setEditing(null)}>
@@ -353,16 +369,40 @@ export default function UsersPage() {
             <Field label="Имейл" required>
               <Input type="email" value={editing.email} onChange={(e) => setEditing({ ...editing, email: e.target.value })} />
             </Field>
-            <Field label="Роля">
-              <Select value={editing.role} onChange={(e) => setEditing({ ...editing, role: e.target.value as Role })}>
-                {Object.entries(ROLE_LABELS)
-                  .filter(([k]) => (session?.role === 'superadmin' ? true : k !== 'superadmin'))
-                  .map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-              </Select>
+            <Field label="Роли" hint="Може да изберете повече от една — правата се обединяват." className="sm:col-span-2">
+              <div className="grid gap-1.5 rounded-lg border border-slate-200 p-2.5 sm:grid-cols-2">
+                {(Object.keys(ROLE_LABELS) as Role[])
+                  .filter((r) => r !== 'superadmin' || can(session?.roles, 'platform'))
+                  .map((r) => {
+                    const checked = rolesOf(editing).includes(r)
+                    return (
+                      <label
+                        key={r}
+                        className={cn(
+                          'flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-[12.5px] transition',
+                          checked ? 'bg-brand-50/70 text-brand-900' : 'text-slate-700 hover:bg-slate-50',
+                        )}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const current = rolesOf(editing)
+                            const next = e.target.checked
+                              ? [...current, r]
+                              : current.filter((x) => x !== r)
+                            setEditing({ ...editing, roles: next, role: primaryRole(next) })
+                          }}
+                          className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-brand-600"
+                        />
+                        <span className="min-w-0">
+                          <span className="block font-medium">{ROLE_LABELS[r]}</span>
+                          <span className="block text-[11px] leading-snug text-slate-500">{ROLE_HINTS[r]}</span>
+                        </span>
+                      </label>
+                    )
+                  })}
+              </div>
             </Field>
             <Field label="Статус">
               <Select value={editing.status} onChange={(e) => setEditing({ ...editing, status: e.target.value as never })}>

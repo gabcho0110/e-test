@@ -19,14 +19,30 @@ import { db, getMode, newId, setMode, type Mode } from './db'
 import { defaultScales } from './grading'
 import { seedDemo } from './seed'
 import { adoptInvitation } from './bootstrap'
+import { primaryRole, rolesOf } from './roles'
 import type { Organization, OrgType, Role, UserProfile } from '../types'
 
 export interface Session {
   uid: string
   email: string
   displayName: string
+  /** Primary (most privileged) role — kept for display and legacy checks. */
   role: Role
+  /** Every role the person holds; permissions are the union of all of them. */
+  roles: Role[]
   orgId: string
+}
+
+const sessionFromProfile = (p: UserProfile): Session => {
+  const roles = rolesOf(p)
+  return {
+    uid: p.id,
+    email: p.email,
+    displayName: p.displayName,
+    role: primaryRole(roles),
+    roles,
+    orgId: p.orgId,
+  }
 }
 
 interface AuthState {
@@ -70,7 +86,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setProfile(p)
       const o = await db.get<Organization>('organizations', p.orgId)
       setOrg(o)
-      setSession({ uid: p.id, email: p.email, displayName: p.displayName, role: p.role, orgId: p.orgId })
+      setSession(sessionFromProfile(p))
     } else {
       setProfile(null)
       setSession(null)
@@ -109,9 +125,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (p) {
           setProfile(p)
           setOrg(await db.get<Organization>('organizations', p.orgId))
-          setSession({ uid: p.id, email: p.email, displayName: p.displayName, role: p.role, orgId: p.orgId })
+          setSession(sessionFromProfile(p))
         } else {
-          setSession({ uid: user.uid, email: user.email ?? '', displayName: user.displayName ?? '', role: 'student', orgId: '' })
+          setSession({ uid: user.uid, email: user.email ?? '', displayName: user.displayName ?? '', role: 'student', roles: ['student'], orgId: '' })
         }
         setReady(true)
       })
@@ -176,7 +192,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       const p = await db.get<UserProfile>('users', userId)
       if (!p) return
-      const s: Session = { uid: p.id, email: p.email, displayName: p.displayName, role: p.role, orgId: p.orgId }
+      const s: Session = sessionFromProfile(p)
       localStorage.setItem(SESSION_KEY, JSON.stringify(s))
       await hydrate(s)
       setReady(true)
@@ -217,20 +233,4 @@ export function useAuth() {
   return ctx
 }
 
-export const can = (role: Role | undefined, action: 'manage' | 'author' | 'proctor' | 'take' | 'platform'): boolean => {
-  if (!role) return false
-  switch (action) {
-    case 'platform':
-      return role === 'superadmin'
-    case 'manage':
-      return role === 'superadmin' || role === 'org_admin'
-    case 'author':
-      return role === 'superadmin' || role === 'org_admin' || role === 'teacher'
-    case 'proctor':
-      return role === 'superadmin' || role === 'org_admin' || role === 'teacher' || role === 'proctor'
-    case 'take':
-      return role === 'student'
-    default:
-      return false
-  }
-}
+export { can, hasRole, hasAnyRole, isStudentView, primaryRole, rolesOf } from './roles'

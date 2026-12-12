@@ -16,6 +16,7 @@ import {
   CheckCircle2,
 } from 'lucide-react'
 import { useAuth, can } from '../lib/auth'
+import { isStudentView, rolesOf } from '../lib/roles'
 import { useOrgContext } from '../lib/hooks'
 import { db } from '../lib/db'
 import { fmtDateTime, p, pct } from '../lib/utils'
@@ -39,8 +40,8 @@ export default function Exams() {
   const [tab, setTab] = useState<'all' | Exam['status']>('all')
   const [q, setQ] = useState('')
   const [deleting, setDeleting] = useState<Exam | null>(null)
-  const isStudent = session?.role === 'student'
-  const canManage = can(session?.role, 'author')
+  const isStudent = isStudentView(session?.roles ?? [])
+  const canManage = can(session?.roles, 'author')
 
   const mine = (exam: Exam) => attempts.data.filter((a) => a.examId === exam.id && a.userId === session?.uid)
 
@@ -139,7 +140,7 @@ export default function Exams() {
               const running = my.find((a) => a.status === 'in_progress')
               const done = my.filter((a) => a.status !== 'in_progress')
               const best = done.length ? Math.max(...done.map((a) => a.percent)) : null
-              const roster = users.data.filter((u) => u.role === 'student' && u.groupIds.some((g) => exam.groupIds.includes(g)))
+              const roster = users.data.filter((u) => rolesOf(u).includes('student') && u.groupIds.some((g) => exam.groupIds.includes(g)))
               const itemCount = exam.mode === 'fixed' ? exam.items.length : exam.poolCount
               return (
                 <div key={exam.id} className="group flex flex-col gap-3 px-4 py-4 transition hover:bg-slate-50/50 sm:flex-row sm:items-center">

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Award, BadgeCheck, Plus, Printer, Trash2 } from 'lucide-react'
 import { useAuth } from '../lib/auth'
+import { isStudentView } from '../lib/roles'
 import { useOrgContext } from '../lib/hooks'
 import { db, newId } from '../lib/db'
 import { fmtDate, printHtml } from '../lib/utils'
@@ -14,7 +15,7 @@ export default function Certificates() {
   const { certificates, attempts, exams, users, maps } = useOrgContext()
   const [q, setQ] = useState('')
   const [deleting, setDeleting] = useState<Certificate | null>(null)
-  const isStudent = session?.role === 'student'
+  const isStudent = isStudentView(session?.roles ?? [])
 
   const list = useMemo(() => {
     let rows = certificates.data

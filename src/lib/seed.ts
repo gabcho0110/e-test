@@ -6,6 +6,7 @@
  * Used both for the offline demo store and for bootstrapping a real Firestore
  * project (Settings → Начални данни).
  */
+import { rolesOf } from './roles'
 import type {
   ApiKey,
   Attempt,
@@ -363,6 +364,7 @@ export function buildSeed(): SeedBundle {
     users.push({
       status: 'active', groupIds: [], createdAt: daysAgo(int(30, 400)), locale: 'bg',
       lastLoginAt: daysAgo(int(0, 6)), ...u,
+      roles: (u.roles?.length ? u.roles : [u.role]) as Role[],
     } as UserProfile)
 
   pushUser({ id: 'u_super', orgId: 'org_uni', displayName: 'Александър Димитров', email: 'admin@examina.app', role: 'superadmin' })
@@ -371,8 +373,8 @@ export function buildSeed(): SeedBundle {
   pushUser({ id: 'u_uni_teacher2', orgId: 'org_uni', displayName: 'гл. ас. Елена Стоянова', email: 'e.stoyanova@almamater.bg', role: 'teacher', faculty: 'ФМИ' })
   pushUser({ id: 'u_uni_proctor', orgId: 'org_uni', displayName: 'Георги Николов', email: 'g.nikolov@almamater.bg', role: 'proctor' })
 
-  pushUser({ id: 'u_sch_admin', orgId: 'org_school', displayName: 'Мария Тодорова', email: 'm.todorova@pig-ohridski.bg', role: 'org_admin' })
-  pushUser({ id: 'u_sch_teacher1', orgId: 'org_school', displayName: 'Радостина Ангелова', email: 'r.angelova@pig-ohridski.bg', role: 'teacher' })
+  pushUser({ id: 'u_sch_admin', orgId: 'org_school', displayName: 'Мария Тодорова', email: 'm.todorova@pig-ohridski.bg', role: 'org_admin', roles: ['org_admin', 'teacher'] })
+  pushUser({ id: 'u_sch_teacher1', orgId: 'org_school', displayName: 'Радостина Ангелова', email: 'r.angelova@pig-ohridski.bg', role: 'teacher', roles: ['teacher', 'proctor'] })
   pushUser({ id: 'u_sch_teacher2', orgId: 'org_school', displayName: 'Красимир Илиев', email: 'k.iliev@pig-ohridski.bg', role: 'teacher' })
 
   pushUser({ id: 'u_lang_admin', orgId: 'org_lang', displayName: 'Виктория Маринова', email: 'v.marinova@lingua-varna.bg', role: 'org_admin' })
@@ -512,7 +514,7 @@ export function buildSeed(): SeedBundle {
   const closedExams = exams.filter((e) => e.status !== 'scheduled')
 
   closedExams.forEach((exam) => {
-    const roster = users.filter((u) => u.orgId === exam.orgId && u.role === 'student' && u.groupIds.some((g) => exam.groupIds.includes(g)))
+    const roster = users.filter((u) => u.orgId === exam.orgId && rolesOf(u).includes('student') && u.groupIds.some((g) => exam.groupIds.includes(g)))
     const scale = scales.find((s) => s.id === exam.scaleId)
     roster.forEach((student, idx) => {
       // ~85% of students submitted, the rest are still in progress for active exams

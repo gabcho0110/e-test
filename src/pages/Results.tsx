@@ -11,6 +11,7 @@ import {
 } from 'recharts'
 import { BarChart3, Download, FileText, Printer, Trophy } from 'lucide-react'
 import { useAuth } from '../lib/auth'
+import { isStudentView } from '../lib/roles'
 import { useOrgContext } from '../lib/hooks'
 import { downloadCsv, fmtDateTime, printHtml } from '../lib/utils'
 import { gradeFor, passed } from '../lib/grading'
@@ -21,7 +22,7 @@ export default function Results() {
   const { session, org } = useAuth()
   const toast = useToast()
   const { attempts, exams, questions, subjects, users, maps } = useOrgContext()
-  const isStudent = session?.role === 'student'
+  const isStudent = isStudentView(session?.roles ?? [])
   const [examFilter, setExamFilter] = useState('all')
   const [tab, setTab] = useState<'summary' | 'ranking' | 'questions'>('summary')
 

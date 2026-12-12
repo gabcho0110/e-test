@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CalendarDays, ChevronLeft, ChevronRight, Clock, Plus, Users } from 'lucide-react'
 import { useAuth, can } from '../lib/auth'
+import { isStudentView } from '../lib/roles'
 import { useOrgContext } from '../lib/hooks'
 import { fmtDateTime } from '../lib/utils'
 import { Badge, Button, Card, CardHead, EmptyState, PageHeader, Tabs } from '../components/ui'
@@ -20,7 +21,7 @@ export default function Schedule() {
   const [view, setView] = useState<'month' | 'list'>('month')
 
   const visible = useMemo(() => {
-    if (session?.role !== 'student') return exams.data
+    if (!isStudentView(session?.roles ?? [])) return exams.data
     const my = users.data.find((u) => u.id === session?.uid)?.groupIds ?? []
     return exams.data.filter((e) => e.status !== 'draft' && e.groupIds.some((g) => my.includes(g)))
   }, [exams.data, session, users.data])
@@ -58,7 +59,7 @@ export default function Schedule() {
         title="График на изпитите"
         subtitle="Календар на изпитните сесии по дата, час, групи и предмети."
         actions={
-          can(session?.role, 'author') && (
+          can(session?.roles, 'author') && (
             <Link to="/exams/new">
               <Button>
                 <Plus className="h-4 w-4" /> Нов изпит

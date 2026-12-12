@@ -109,7 +109,9 @@ export async function bootstrapTenant({ name, type, seed }: BootstrapInput): Pro
     orgId,
     email: user.email ?? '',
     displayName: user.displayName || (user.email ?? '').split('@')[0],
+    // the first account owns the tenant and can teach as well
     role: 'org_admin',
+    roles: ['org_admin', 'teacher'],
     status: 'active',
     groupIds: [],
     createdAt: now,

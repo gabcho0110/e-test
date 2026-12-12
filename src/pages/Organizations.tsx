@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Building2, Globe, Plus, Settings2, Users } from 'lucide-react'
-import { useAuth } from '../lib/auth'
+import { useAuth, can } from '../lib/auth'
 import { db, newId } from '../lib/db'
 import { fmtDate } from '../lib/utils'
 import { ORG_TYPE_LABELS, PLANS, type Organization, type OrgType, type PlanId } from '../types'
@@ -39,7 +39,7 @@ export default function Organizations() {
     })
   }, [loaded])
 
-  const isSuper = session?.role === 'superadmin'
+  const isSuper = can(session?.roles, 'platform')
   const visible = useMemo(() => {
     const base = isSuper ? orgs : orgs.filter((o) => o.id === org?.id)
     return base.filter((o) => o.name.toLowerCase().includes(q.toLowerCase()))

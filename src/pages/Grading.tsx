@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Bot, CheckCircle2, ClipboardCheck, Filter, Sparkles, Users } from 'lucide-react'
 import { useAuth, can } from '../lib/auth'
+import { rolesOf } from '../lib/roles'
 import { useOrgContext } from '../lib/hooks'
 import { db } from '../lib/db'
 import { fmtDateTime, p, pct } from '../lib/utils'
@@ -43,7 +44,7 @@ export default function Grading() {
         <Stat label="За проверка" value={queue.length} icon={<ClipboardCheck className="h-4 w-4" />} tone="amber" />
         <Stat label="Проверени" value={gradedCount} icon={<CheckCircle2 className="h-4 w-4" />} tone="green" />
         <Stat label="Автоматично оценени" value={`${autoRate.toFixed(0)}%`} icon={<Bot className="h-4 w-4" />} tone="violet" />
-        <Stat label="Участници" value={users.data.filter((u) => u.role === 'student').length} icon={<Users className="h-4 w-4" />} />
+        <Stat label="Участници" value={users.data.filter((u) => rolesOf(u).includes('student')).length} icon={<Users className="h-4 w-4" />} />
       </div>
 
       <Card>

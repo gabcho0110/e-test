@@ -50,6 +50,8 @@ npm run build        # production bundle в dist/
 1. **Authentication → Sign-in method → Email/Password → Enable**
    (без това входът връща `auth/operation-not-allowed`)
 2. **Firestore Database → Create database** (production mode, регион `europe-west3`)
+   Ако базата не се казва `(default)`, задайте името ѝ в `VITE_FIRESTORE_DATABASE`
+   (в `firebase.json` полето `firestore[0].database` трябва да сочи същата база).
 3. Публикуване на правилата:
 
 ```bash
@@ -72,7 +74,9 @@ npm run deploy       # build + firebase deploy --only hosting
    - през формата **Регистрация** в приложението, или
    - ръчно в **Firebase Console → Authentication → Users → Add user** (имейл + парола по ваш избор).
 2. При първия успешен вход приложението отваря екран **„Създайте своята организация“**.
-   Въвеждате име и тип; профилът ви става `org_admin` на нов, изолиран tenant.
+   Въвеждате име и тип; профилът ви става `org_admin` + `teacher` на нов, изолиран tenant.
+   Останалите роли (квестор, ученик) се добавят по-късно от **Потребители и роли → Редакция**,
+   където може да се изберат няколко роли едновременно.
 3. По избор отметката *„Зареди примерно съдържание“* добавя класове, предмети, банка с въпроси
    и два примерни изпита, за да видите всички екрани с данни. Може да се изтрие по всяко време.
 4. Преподаватели и обучаеми се добавят от **Потребители и роли** (покана по имейл) или през
@@ -85,7 +89,7 @@ npm run deploy       # build + firebase deploy --only hosting
 
 ```
 organizations/{orgId}        ← tenant: план, брандиране, GDPR настройки
-users/{uid}                  ← профил: role, orgId, groupIds
+users/{uid}                  ← профил: roles[], role (основна), orgId, groupIds
 groups/{id}                  ← класове, курсове, специалности (йерархия чрез parentId)
 subjects/{id}
 questions/{id}               ← options[], media[], tags[], acceptedKeywords[]
@@ -101,6 +105,11 @@ apikeys/{id}
 
 **Изолация:** всеки документ носи `orgId`; `firestore.rules` разрешава достъп само когато профилът на
 подателя е в същата организация (или е `superadmin`). Обучаемите виждат единствено собствените си опити.
+
+**Роли:** един потребител може да има **повече от една роля** — напр. администратор + преподавател,
+преподавател + квестор, ученик + квестор. Правата са обединение на всички роли (`src/lib/roles.ts`),
+менюто показва съюза на съответните модули, а `role` пази най-привилегированата роля за показване и
+експорт. Правилата проверяват масива `roles`, така че правата важат и на сървъра, не само в интерфейса.
 
 **Варианти на изпита:** `buildVariantItems()` разбърква pool-а с seed `examId:variant`, така че всеки
 вариант е стабилен при презареждане и различен между участниците. Опитът пази `snapshot`, за да не се
@@ -132,7 +141,7 @@ apikeys/{id}
 ```
 src/
   components/     UI примитиви (Button, Card, Modal, Tabs…) и Layout
-  lib/            db (Firestore), auth, grading, ai, attempts, provision, seed, hooks, utils
+  lib/            db (Firestore), auth, roles, grading, ai, attempts, bootstrap, seed, hooks, utils
   pages/          Dashboard, Users, Organizations, Subjects, Questions, Exams, ExamEditor,
                   Schedule, Live, Grading, Results, Security, Certificates, Billing,
                   AiTools, Settings, TakeExam, Login

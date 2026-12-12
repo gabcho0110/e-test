@@ -29,24 +29,35 @@ service cloud.firestore {
       return hasProfile() ? profile().role : 'none';
     }
 
+    // a user may hold several roles at once — `roles` is the source of truth
+    function roles() {
+      return hasProfile()
+        ? (profile().roles != null ? profile().roles : [profile().role])
+        : ['none'];
+    }
+
+    function holds(r) {
+      return r in roles();
+    }
+
     function orgOf() {
       return hasProfile() ? profile().orgId : '';
     }
 
     function isPlatform() {
-      return role() == 'superadmin';
+      return holds('superadmin');
     }
 
     function isAdmin() {
-      return role() == 'org_admin';
+      return holds('org_admin');
     }
 
     function isTeacher() {
-      return role() == 'teacher';
+      return holds('teacher');
     }
 
     function isStaff() {
-      return role() in ['org_admin', 'teacher', 'proctor'];
+      return holds('org_admin') || holds('teacher') || holds('proctor');
     }
 
     function sameOrg(data) {

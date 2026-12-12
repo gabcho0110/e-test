@@ -24,8 +24,9 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import { db } from '../lib/db'
+import { rolesLabel } from '../lib/roles'
 import { cn, relativeTime } from '../lib/utils'
-import type { Notification } from '../types'
+import { ROLE_LABELS, type Notification, type Role } from '../types'
 import { Avatar, Badge, Button } from './ui'
 
 interface NavItem {
@@ -111,9 +112,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
     () =>
       NAV.map((s) => ({
         ...s,
-        items: s.items.filter((i) => !i.roles || (session?.role && i.roles.includes(session.role))),
+        // a person with several roles sees the union of their menus
+        items: s.items.filter((i) => !i.roles || i.roles.some((r) => session?.roles?.includes(r as Role))),
       })).filter((s) => s.items.length),
-    [session?.role],
+    [session?.roles],
   )
 
   const brand = org?.brandColor ?? '#7f00e5'
@@ -191,7 +193,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <Avatar name={session?.displayName ?? '?'} size={30} color={brand} />
             <div className="min-w-0 flex-1">
               <p className="truncate text-[12px] font-medium text-slate-200">{session?.displayName}</p>
-              <p className="truncate text-[10px] text-slate-500">{session?.email}</p>
+              <p className="truncate text-[10px] text-slate-500">
+                {rolesLabel(session?.roles ?? [], ROLE_LABELS)}
+              </p>
             </div>
             <button
               onClick={async () => {
@@ -301,6 +305,16 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   <div className="border-b border-slate-100 px-3.5 py-3">
                     <p className="text-[13px] font-medium text-slate-900">{session?.displayName}</p>
                     <p className="truncate text-[11px] text-slate-500">{session?.email}</p>
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {(session?.roles ?? []).map((r) => (
+                        <span
+                          key={r}
+                          className="rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-medium text-brand-700"
+                        >
+                          {ROLE_LABELS[r]}
+                        </span>
+                      ))}
+                    </div>
                   </div>
                   <Link to="/settings" className="flex items-center gap-2 px-3.5 py-2.5 text-[12.5px] text-slate-700 hover:bg-slate-50">
                     <SettingsIcon className="h-3.5 w-3.5 text-slate-400" /> Настройки на профила

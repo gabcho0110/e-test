@@ -14,6 +14,7 @@ import {
   Wand2,
 } from 'lucide-react'
 import { useAuth } from '../lib/auth'
+import { rolesOf } from '../lib/roles'
 import { useOrgContext } from '../lib/hooks'
 import { db, newId } from '../lib/db'
 import { analyzeKnowledge, assistantReply, generateQuestions, gradeOpenAnswer, type DraftQuestion } from '../lib/ai'
@@ -442,7 +443,7 @@ function Knowledge() {
         <Select value={studentId} onChange={(e) => setStudentId(e.target.value)} className="w-auto">
           <option value="all">Всички обучаеми (обобщено)</option>
           {users.data
-            .filter((u) => u.role === 'student')
+            .filter((u) => rolesOf(u).includes('student'))
             .map((u) => (
               <option key={u.id} value={u.id}>
                 {u.displayName}

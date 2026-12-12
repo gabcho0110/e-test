@@ -20,7 +20,13 @@ export const firebaseConfig = {
 
 export const app = initializeApp(firebaseConfig)
 export const auth = getAuth(app)
-export const fs = getFirestore(app)
+/**
+ * Firestore database id. The default database is called `(default)`, but a
+ * project may instead hold a named database — this one uses `default`
+ * (Firestore Enterprise edition). Override with VITE_FIRESTORE_DATABASE.
+ */
+export const firestoreDatabaseId = import.meta.env.VITE_FIRESTORE_DATABASE ?? 'default'
+export const fs = getFirestore(app, firestoreDatabaseId)
 export const storage = getStorage(app)
 
 /** Analytics is optional — it fails silently in unsupported environments (SSR, file://). */

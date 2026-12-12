@@ -15,7 +15,7 @@ export default function SubjectsPage() {
   const [q, setQ] = useState('')
   const [editing, setEditing] = useState<Subject | null>(null)
   const [deleting, setDeleting] = useState<Subject | null>(null)
-  const canManage = can(session?.role, 'author')
+  const canManage = can(session?.roles, 'author')
 
   const list = useMemo(
     () => subjects.data.filter((s) => (s.name + s.code).toLowerCase().includes(q.toLowerCase())),

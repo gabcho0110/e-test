@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { AlertTriangle, Clock, Eye, Radio, ShieldAlert, UserCheck, Zap } from 'lucide-react'
 import { useAuth } from '../lib/auth'
+import { rolesOf } from '../lib/roles'
 import { useOrgContext } from '../lib/hooks'
 import { db } from '../lib/db'
 import { clock, fmtDateTime, fmtTime, relativeTime } from '../lib/utils'
@@ -24,7 +25,7 @@ export default function Live() {
       active.map((exam) => {
         const all = attempts.data.filter((a) => a.examId === exam.id)
         const live = all.filter((a) => a.status === 'in_progress')
-        const roster = users.data.filter((u) => u.role === 'student' && u.groupIds.some((g) => exam.groupIds.includes(g)))
+        const roster = users.data.filter((u) => rolesOf(u).includes('student') && u.groupIds.some((g) => exam.groupIds.includes(g)))
         return { exam, live, done: all.length - live.length, roster: roster.length }
       }),
     [active, attempts.data, users.data],

@@ -26,6 +26,7 @@ import {
   Radio,
 } from 'lucide-react'
 import { useAuth, can } from '../lib/auth'
+import { isStudentView, rolesOf } from '../lib/roles'
 import { useOrgContext } from '../lib/hooks'
 import { fmtDate, fmtDateTime, p, pct, relativeTime } from '../lib/utils'
 import { passed, riskLabel, riskTone, scoreAnswer } from '../lib/grading'
@@ -37,7 +38,7 @@ const CHART_COLORS = ['#7f00e5', '#0f766e', '#c2410c', '#7c3aed', '#be123c']
 export default function Dashboard() {
   const { session, org } = useAuth()
   const { users, exams, attempts, questions, subjects, groups, maps } = useOrgContext()
-  const isStudent = session?.role === 'student'
+  const isStudent = isStudentView(session?.roles ?? [])
 
   const myAttempts = useMemo(
     () => attempts.data.filter((a) => a.userId === session?.uid),
@@ -61,7 +62,7 @@ export default function Dashboard() {
 
   const live = activeExams.map((exam) => {
     const roster = users.data.filter(
-      (u) => u.role === 'student' && u.groupIds.some((g) => exam.groupIds.includes(g)),
+      (u) => rolesOf(u).includes('student') && u.groupIds.some((g) => exam.groupIds.includes(g)),
     )
     const started = attempts.data.filter((a) => a.examId === exam.id && a.status === 'in_progress').length
     const done = attempts.data.filter((a) => a.examId === exam.id && a.status !== 'in_progress').length
@@ -149,7 +150,7 @@ export default function Dashboard() {
               : `Обобщение на активността в ${org?.name ?? 'организацията'}.`}
           </p>
         </div>
-        {can(session?.role, 'author') && (
+        {can(session?.roles, 'author') && (
           <div className="flex gap-2">
             <Link to="/exams/new">
               <Button>
@@ -170,7 +171,7 @@ export default function Dashboard() {
           label={isStudent ? 'Моите опити' : 'Потребители'}
           value={isStudent ? myAttempts.length : users.data.length}
           icon={<Users className="h-4 w-4" />}
-          hint={isStudent ? 'общо положени' : p(users.data.filter((u) => u.role === 'teacher').length, 'преподавател', 'преподаватели')}
+          hint={isStudent ? 'общо положени' : p(users.data.filter((u) => rolesOf(u).includes('teacher')).length, 'преподавател', 'преподаватели')}
         />
         <Stat
           label={isStudent ? 'Активни изпити' : 'Активни изпити'}
@@ -350,7 +351,7 @@ export default function Dashboard() {
       </div>
 
       <div className="grid gap-4 xl:grid-cols-2">
-        {can(session?.role, 'proctor') && (
+        {can(session?.roles, 'proctor') && (
           <Card>
             <CardHead
               title="Сигнали за цялост"
@@ -433,7 +434,7 @@ export default function Dashboard() {
           </div>
           <p className="mt-3 text-[13px] font-medium text-slate-800">Групи и класове</p>
           <p className="mt-0.5 text-[11.5px] text-slate-500">
-            {groups.data.length} групи · {users.data.filter((u) => u.role === 'student').length} обучаеми
+            {groups.data.length} групи · {users.data.filter((u) => rolesOf(u).includes('student')).length} обучаеми
           </p>
         </Link>
         <Link to="/grading" className="card group p-4 transition hover:border-brand-300 hover:shadow-md">

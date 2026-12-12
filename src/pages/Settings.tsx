@@ -13,7 +13,8 @@ import {
   User,
   Wallet,
 } from 'lucide-react'
-import { useAuth } from '../lib/auth'
+import { useAuth, can } from '../lib/auth'
+import { rolesOf } from '../lib/roles'
 import { useCollection, useOrgContext } from '../lib/hooks'
 import { db, newId } from '../lib/db'
 import { download, fmtDate, fmtDateTime } from '../lib/utils'
@@ -52,7 +53,7 @@ export default function Settings() {
   if (profileDraft === null && profile) setProfileDraft(profile)
   if (orgDraft === null && org) setOrgDraft(org)
 
-  const canManage = session?.role === 'superadmin' || session?.role === 'org_admin'
+  const canManage = can(session?.roles, 'manage')
 
   const saveProfile = async () => {
     if (!profileDraft) return
@@ -138,8 +139,8 @@ export default function Settings() {
               <Field label="Телефон">
                 <Input value={profileDraft.phone ?? ''} onChange={(e) => setProfileDraft({ ...profileDraft, phone: e.target.value })} />
               </Field>
-              <Field label="Роля">
-                <Input value={ROLE_LABELS[profileDraft.role]} disabled />
+              <Field label="Роли">
+                <Input value={rolesOf(profileDraft).map((r) => ROLE_LABELS[r]).join(' · ')} disabled />
               </Field>
               <Field label="Език">
                 <Select value={profileDraft.locale} onChange={(e) => setProfileDraft({ ...profileDraft, locale: e.target.value as never })}>

@@ -108,6 +108,24 @@ function applyQuery<T extends Record<string, unknown>>(rows: T[], q?: DbQuery): 
 
 // ── public API ──────────────────────────────────────────────────────────────
 
+/**
+ * Firestore rejects `undefined` values, and optional domain fields (parentId,
+ * faculty, phone…) are frequently undefined. Strip them recursively before
+ * writing so a missing optional field never breaks a save.
+ */
+function clean(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(clean)
+  if (value && typeof value === 'object' && !(value instanceof Date)) {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v === undefined) continue
+      out[k] = clean(v)
+    }
+    return out
+  }
+  return value
+}
+
 export const db = {
   mode: getMode,
 
@@ -141,7 +159,7 @@ export const db = {
       demoWrite(col, rows)
       return row as T & { id: string }
     }
-    await setDoc(doc(fs, col, id), row as DocumentData)
+    await setDoc(doc(fs, col, id), clean(row) as DocumentData)
     return row as T & { id: string }
   },
 
@@ -151,7 +169,8 @@ export const db = {
       demoWrite(col, rows)
       return
     }
-    await updateDoc(doc(fs, col, id), patch)
+    // `undefined` is not a valid Firestore value — drop those keys instead of failing the write
+    await updateDoc(doc(fs, col, id), clean(patch) as DocumentData)
   },
 
   async remove(col: string, id: string): Promise<void> {

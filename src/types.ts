@@ -47,7 +47,10 @@ export interface UserProfile {
   orgId: string
   email: string
   displayName: string
+  /** Primary role (the most privileged one) — kept in sync with `roles`. */
   role: Role
+  /** All roles the user holds: admin + teacher, teacher + proctor, student + proctor… */
+  roles?: Role[]
   status: 'active' | 'invited' | 'suspended' | 'merged'
   groupIds: string[]
   faculty?: string
@@ -346,6 +349,14 @@ export const ROLE_LABELS: Record<Role, string> = {
   teacher: 'Преподавател',
   proctor: 'Квестор',
   student: 'Ученик / Студент',
+}
+
+export const ROLE_HINTS: Record<Role, string> = {
+  superadmin: 'Пълен достъп до всички организации в платформата',
+  org_admin: 'Управлява потребители, изпити, оценки и настройки на организацията',
+  teacher: 'Създава въпроси и изпити, проверява и оценява',
+  proctor: 'Наблюдава изпитни сесии на живо и разглежда нарушения',
+  student: 'Полага изпити и вижда собствените си резултати',
 }
 
 export const ORG_TYPE_LABELS: Record<OrgType, string> = {

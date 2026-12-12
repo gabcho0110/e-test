@@ -72,7 +72,7 @@ export default function Questions() {
   const [importOpen, setImportOpen] = useState(false)
   const [importText, setImportText] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
-  const canManage = can(session?.role, 'author')
+  const canManage = can(session?.roles, 'author')
 
   const filtered = useMemo(() => {
     let list = questions.data

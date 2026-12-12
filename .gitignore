@@ -1,0 +1,14 @@
+node_modules
+dist
+dist-ssr
+.DS_Store
+*.local
+.env
+.env.local
+.firebase
+*.log
+.vscode/*
+!.vscode/extensions.json
+.idea
+coverage
+tsconfig.tsbuildinfo

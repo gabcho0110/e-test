@@ -1,0 +1,258 @@
+import { useMemo, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import {
+  CalendarClock,
+  Clock,
+  Copy,
+  FileText,
+  Layers,
+  Pencil,
+  Play,
+  Plus,
+  Radio,
+  Trash2,
+  Users,
+  RotateCcw,
+  CheckCircle2,
+} from 'lucide-react'
+import { useAuth, can } from '../lib/auth'
+import { useOrgContext } from '../lib/hooks'
+import { db } from '../lib/db'
+import { fmtDateTime, p, pct } from '../lib/utils'
+import { startAttempt } from '../lib/attempts'
+import { Badge, Button, Card, ConfirmDialog, EmptyState, IconButton, PageHeader, SearchInput, Stat, Tabs, useToast } from '../components/ui'
+import type { Exam } from '../types'
+import { cn } from '../lib/utils'
+
+const STATUS: Record<Exam['status'], { label: string; tone: 'green' | 'blue' | 'slate' | 'amber' }> = {
+  active: { label: 'Активен', tone: 'green' },
+  scheduled: { label: 'Планиран', tone: 'blue' },
+  draft: { label: 'Чернова', tone: 'slate' },
+  closed: { label: 'Приключил', tone: 'amber' },
+}
+
+export default function Exams() {
+  const { session, org } = useAuth()
+  const navigate = useNavigate()
+  const toast = useToast()
+  const { exams, questions, attempts, subjects, groups, users } = useOrgContext()
+  const [tab, setTab] = useState<'all' | Exam['status']>('all')
+  const [q, setQ] = useState('')
+  const [deleting, setDeleting] = useState<Exam | null>(null)
+  const isStudent = session?.role === 'student'
+  const canManage = can(session?.role, 'author')
+
+  const mine = (exam: Exam) => attempts.data.filter((a) => a.examId === exam.id && a.userId === session?.uid)
+
+  const visible = useMemo(() => {
+    let list = exams.data
+    if (isStudent) {
+      const myGroups = users.data.find((u) => u.id === session?.uid)?.groupIds ?? []
+      list = list.filter((e) => e.status !== 'draft' && e.groupIds.some((g) => myGroups.includes(g)))
+    }
+    if (tab !== 'all') list = list.filter((e) => e.status === tab)
+    if (q.trim()) list = list.filter((e) => e.title.toLowerCase().includes(q.toLowerCase()))
+    return [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  }, [exams.data, tab, q, isStudent, users.data, session?.uid])
+
+  const start = async (exam: Exam) => {
+    const res = await startAttempt({ exam, questions: questions.data, userId: session!.uid, orgId: session!.orgId })
+    if (res.error) return toast(res.error, 'error')
+    if (res.attempt) navigate(`/take/${res.attempt.id}`)
+  }
+
+  const setStatus = async (exam: Exam, status: Exam['status']) => {
+    await db.update('exams', exam.id, { status })
+    toast(`Изпитът е маркиран като „${STATUS[status].label}“`)
+  }
+
+  const duplicate = async (exam: Exam) => {
+    const { id, ...rest } = exam
+    await db.create('exams', { ...rest, id: `e_${Date.now().toString(36)}`, title: `${exam.title} (копие)`, status: 'draft' })
+    toast('Изпитът е копиран като чернова')
+  }
+
+  const activeCount = exams.data.filter((e) => e.status === 'active').length
+  const upcomingCount = exams.data.filter((e) => e.status === 'scheduled').length
+  const submitted = attempts.data.filter((a) => a.status !== 'in_progress')
+  const avg = submitted.length ? submitted.reduce((s, a) => s + a.percent, 0) / submitted.length : 0
+
+  return (
+    <div>
+      <PageHeader
+        breadcrumb="Изпити"
+        title={isStudent ? 'Моите изпити' : 'Изпити и тестове'}
+        subtitle={
+          isStudent
+            ? 'Изпити, зададени за вашите групи. Можете да продължите започнат опит.'
+            : 'Създаване на изпити от банката с въпроси, случайни варианти, време и правила за оценяване.'
+        }
+        actions={
+          canManage && (
+            <Link to="/exams/new">
+              <Button>
+                <Plus className="h-4 w-4" /> Нов изпит
+              </Button>
+            </Link>
+          )
+        }
+      />
+
+      {!isStudent && (
+        <div className="mb-4 grid gap-4 sm:grid-cols-4">
+          <Stat label="Активни" value={activeCount} icon={<Radio className="h-4 w-4" />} tone="green" />
+          <Stat label="Планирани" value={upcomingCount} icon={<CalendarClock className="h-4 w-4" />} tone="blue" />
+          <Stat label="Общо изпити" value={exams.data.length} icon={<FileText className="h-4 w-4" />} />
+          <Stat label="Среден успех" value={`${avg.toFixed(1)}%`} icon={<CheckCircle2 className="h-4 w-4" />} tone="violet" />
+        </div>
+      )}
+
+      <Card>
+        <Tabs
+          tabs={[
+            { id: 'all', label: 'Всички', count: exams.data.length },
+            { id: 'active', label: 'Активни', count: exams.data.filter((e) => e.status === 'active').length },
+            { id: 'scheduled', label: 'Планирани', count: exams.data.filter((e) => e.status === 'scheduled').length },
+            { id: 'draft', label: 'Чернови', count: exams.data.filter((e) => e.status === 'draft').length },
+            { id: 'closed', label: 'Приключили', count: exams.data.filter((e) => e.status === 'closed').length },
+          ]}
+          value={tab}
+          onChange={setTab}
+          className="px-4 pt-1"
+        />
+
+        <div className="border-b border-slate-100 px-4 py-3">
+          <SearchInput value={q} onChange={setQ} placeholder="Търсене на изпит…" className="w-full sm:w-72" />
+        </div>
+
+        {visible.length === 0 ? (
+          <EmptyState
+            icon={<FileText className="h-5 w-5" />}
+            title="Няма изпити"
+            description={isStudent ? 'Към момента няма зададени изпити за вашите групи.' : 'Създайте първия изпит от банката с въпроси.'}
+            action={canManage && <Link to="/exams/new"><Button>Нов изпит</Button></Link>}
+          />
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {visible.map((exam) => {
+              const my = mine(exam)
+              const running = my.find((a) => a.status === 'in_progress')
+              const done = my.filter((a) => a.status !== 'in_progress')
+              const best = done.length ? Math.max(...done.map((a) => a.percent)) : null
+              const roster = users.data.filter((u) => u.role === 'student' && u.groupIds.some((g) => exam.groupIds.includes(g)))
+              const itemCount = exam.mode === 'fixed' ? exam.items.length : exam.poolCount
+              return (
+                <div key={exam.id} className="group flex flex-col gap-3 px-4 py-4 transition hover:bg-slate-50/50 sm:flex-row sm:items-center">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-[14px] font-semibold text-slate-900">{exam.title}</h3>
+                      <Badge tone={STATUS[exam.status].tone} dot>
+                        {STATUS[exam.status].label}
+                      </Badge>
+                      {exam.variants > 1 && <Badge tone="slate">{p(exam.variants, 'вариант', 'варианта')}</Badge>}
+                      {exam.mode === 'pool' && <Badge tone="violet">случаен избор</Badge>}
+                    </div>
+                    <p className="mt-1 line-clamp-1 text-[12px] text-slate-500">{exam.description || exam.instructions}</p>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-slate-500">
+                      <span className="font-medium text-slate-600">{subjects.data.find((s) => s.id === exam.subjectId)?.name}</span>
+                      <span className="flex items-center gap-1">
+                        <Clock className="h-3 w-3" /> {exam.durationMin} мин
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <Layers className="h-3 w-3" /> {p(itemCount, 'въпрос', 'въпроса')}
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <Users className="h-3 w-3" /> {p(exam.groupIds.length, 'група', 'групи')} · {roster.length} души
+                      </span>
+                      <span>мин. {exam.passScore}%</span>
+                      <span className="text-slate-400">{fmtDateTime(exam.opensAt)}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    {isStudent ? (
+                      <>
+                        {running ? (
+                          <Button size="sm" onClick={() => navigate(`/take/${running.id}`)}>
+                            <Play className="h-3.5 w-3.5" /> Продължи
+                          </Button>
+                        ) : best !== null ? (
+                          <div className="text-right">
+                            <p className={cn('text-[15px] font-semibold', best >= exam.passScore ? 'text-emerald-600' : 'text-rose-600')}>
+                              {best}%
+                            </p>
+                            <p className="text-[10.5px] text-slate-400">{done.length}/{exam.maxAttempts} опита</p>
+                          </div>
+                        ) : exam.status === 'active' ? (
+                          <Button size="sm" onClick={() => start(exam)}>
+                            <Play className="h-3.5 w-3.5" /> Започни
+                          </Button>
+                        ) : exam.status === 'scheduled' ? (
+                          <Badge tone="blue">очаква {fmtDateTime(exam.opensAt)}</Badge>
+                        ) : (
+                          <Badge tone="slate">приключил</Badge>
+                        )}
+                        {done.length > 0 && (
+                          <Link to="/results">
+                            <Button size="sm" variant="outline">
+                              Резултати
+                            </Button>
+                          </Link>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        {exam.status === 'draft' && (
+                          <Button size="sm" variant="outline" onClick={() => setStatus(exam, 'active')}>
+                            Публикувай
+                          </Button>
+                        )}
+                        {exam.status === 'active' && (
+                          <Button size="sm" variant="outline" onClick={() => setStatus(exam, 'closed')}>
+                            Приключи
+                          </Button>
+                        )}
+                        {exam.status === 'closed' && (
+                          <Button size="sm" variant="ghost" onClick={() => setStatus(exam, 'active')}>
+                            <RotateCcw className="h-3.5 w-3.5" /> Отвори
+                          </Button>
+                        )}
+                        <Link to={`/exams/${exam.id}`}>
+                          <Button size="sm" variant="outline">
+                            <Pencil className="h-3.5 w-3.5" /> Редакция
+                          </Button>
+                        </Link>
+                        <IconButton label="Копирай" onClick={() => duplicate(exam)}>
+                          <Copy className="h-3.5 w-3.5" />
+                        </IconButton>
+                        <IconButton label="Изтрий" className="hover:bg-rose-50 hover:text-rose-600" onClick={() => setDeleting(exam)}>
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </IconButton>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </Card>
+
+      <ConfirmDialog
+        open={!!deleting}
+        title="Изтриване на изпит"
+        danger
+        message={<>Изпитът <strong>{deleting?.title}</strong> и неговите резултати ще бъдат премахнати. Действието е необратимо.</>}
+        confirmLabel="Изтрий"
+        onCancel={() => setDeleting(null)}
+        onConfirm={async () => {
+          if (deleting) {
+            await db.remove('exams', deleting.id)
+            toast('Изпитът е изтрит')
+          }
+          setDeleting(null)
+        }}
+      />
+    </div>
+  )
+}

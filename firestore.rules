@@ -1,0 +1,191 @@
+rules_version = '2';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Examina — multi-tenant isolation
+// Every tenant document carries `orgId`. Access is granted only when the caller's
+// profile belongs to the same organisation, or when the caller is a superadmin.
+// ─────────────────────────────────────────────────────────────────────────────
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function hasProfile() {
+      return signedIn() && exists(userPath());
+    }
+
+    function profile() {
+      return get(userPath()).data;
+    }
+
+    function role() {
+      return hasProfile() ? profile().role : 'none';
+    }
+
+    function orgOf() {
+      return hasProfile() ? profile().orgId : '';
+    }
+
+    function isPlatform() {
+      return role() == 'superadmin';
+    }
+
+    function isAdmin() {
+      return role() == 'org_admin';
+    }
+
+    function isTeacher() {
+      return role() == 'teacher';
+    }
+
+    function isStaff() {
+      return role() in ['org_admin', 'teacher', 'proctor'];
+    }
+
+    function sameOrg(data) {
+      return hasProfile() && data.orgId == orgOf();
+    }
+
+    function readTenant() {
+      return isPlatform() || sameOrg(resource.data);
+    }
+
+    function writeTenant() {
+      return isPlatform() || (isStaff() && request.resource.data.orgId == orgOf());
+    }
+
+    // ── organisations ───────────────────────────────────────────────────────
+    match /organizations/{orgId} {
+      allow read: if signedIn() && (isPlatform() || orgId == orgOf());
+      // bootstrap: a fresh account may create its first organisation
+      allow create: if signedIn() && (!hasProfile() || isPlatform() || isAdmin());
+      allow update: if isPlatform() || (isAdmin() && orgId == orgOf());
+      allow delete: if isPlatform();
+    }
+
+    // ── users / roles ───────────────────────────────────────────────────────
+    match /users/{uid} {
+      allow read: if signedIn() && (
+        uid == request.auth.uid ||
+        isPlatform() ||
+        (isStaff() && sameOrg(resource.data))
+      );
+      allow create: if signedIn() && (
+        uid == request.auth.uid ||
+        isPlatform() ||
+        (hasProfile() && isAdmin() && request.resource.data.orgId == orgOf())
+      );
+      allow update: if signedIn() && (
+        uid == request.auth.uid ||
+        isPlatform() ||
+        (isAdmin() && sameOrg(resource.data))
+      );
+      allow delete: if isPlatform() || isAdmin();
+    }
+
+    // ── content: subjects, groups, questions, exams, scales ─────────────────
+    match /subjects/{id} {
+      allow read: if readTenant();
+      allow create, update: if writeTenant();
+      allow delete: if isPlatform() || isAdmin();
+    }
+
+    match /groups/{id} {
+      allow read: if readTenant();
+      allow create, update: if writeTenant();
+      allow delete: if isPlatform() || isAdmin();
+    }
+
+    match /questions/{id} {
+      allow read: if readTenant();
+      allow create, update: if writeTenant();
+      allow delete: if isPlatform() || isAdmin();
+    }
+
+    match /exams/{id} {
+      allow read: if readTenant();
+      allow create, update: if writeTenant();
+      allow delete: if isPlatform() || isAdmin();
+    }
+
+    match /scales/{id} {
+      allow read: if readTenant();
+      allow create, update: if writeTenant();
+      allow delete: if isPlatform() || isAdmin();
+    }
+
+    // ── attempts: students own their own attempts ───────────────────────────
+    match /attempts/{id} {
+      allow read: if isPlatform() || (
+        sameOrg(resource.data) &&
+        (isStaff() || resource.data.userId == request.auth.uid)
+      );
+      allow create: if signedIn() && (
+        isPlatform() ||
+        (request.resource.data.orgId == orgOf() &&
+         (isStaff() || request.resource.data.userId == request.auth.uid))
+      );
+      allow update: if isPlatform() || (
+        sameOrg(resource.data) &&
+        (isStaff() || resource.data.userId == request.auth.uid)
+      );
+      allow delete: if isPlatform() || isAdmin();
+    }
+
+    // ── certificates ────────────────────────────────────────────────────────
+    match /certificates/{id} {
+      allow read: if isPlatform() || (
+        sameOrg(resource.data) &&
+        (isStaff() || resource.data.userId == request.auth.uid)
+      );
+      allow create, update: if writeTenant();
+      allow delete: if isPlatform() || isAdmin();
+    }
+
+    // ── notifications ───────────────────────────────────────────────────────
+    match /notifications/{id} {
+      allow read: if isPlatform() || (
+        sameOrg(resource.data) &&
+        (isStaff() || resource.data.userId == request.auth.uid || resource.data.userId == '*')
+      );
+      allow create: if writeTenant();
+      allow update: if signedIn() && sameOrg(resource.data) && (
+        isStaff() ||
+        (resource.data.userId == request.auth.uid &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']))
+      );
+      allow delete: if isPlatform() || isAdmin();
+    }
+
+    // ── audit trail (append-only for staff) ─────────────────────────────────
+    match /audit/{id} {
+      allow read: if isPlatform() || (isStaff() && sameOrg(resource.data));
+      allow create: if writeTenant();
+      allow update, delete: if isPlatform();
+    }
+
+    // ── billing ─────────────────────────────────────────────────────────────
+    match /subscriptions/{id} {
+      allow read: if isPlatform() || (isAdmin() && sameOrg(resource.data));
+      allow write: if isPlatform() || (isAdmin() && request.resource.data.orgId == orgOf());
+    }
+
+    match /apikeys/{id} {
+      allow read, update: if isPlatform() || (isAdmin() && sameOrg(resource.data));
+      allow create: if isPlatform() || (isAdmin() && request.resource.data.orgId == orgOf());
+      allow delete: if isPlatform() || isAdmin();
+    }
+
+    // everything else is closed by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

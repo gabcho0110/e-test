@@ -24,7 +24,6 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import { db } from '../lib/db'
-import { rolesLabel } from '../lib/roles'
 import { cn, relativeTime } from '../lib/utils'
 import { ROLE_LABELS, type Notification, type Role } from '../types'
 import { Avatar, Badge, Button } from './ui'
@@ -194,7 +193,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <div className="min-w-0 flex-1">
               <p className="truncate text-[12px] font-medium text-slate-200">{session?.displayName}</p>
               <p className="truncate text-[10px] text-slate-500">
-                {rolesLabel(session?.roles ?? [], ROLE_LABELS)}
+                {ROLE_LABELS[session?.role ?? 'student']}
+                {(session?.roles?.length ?? 0) > 1 && (
+                  <span className="ml-1 text-slate-600">+{session!.roles.length - 1}</span>
+                )}
               </p>
             </div>
             <button

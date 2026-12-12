@@ -134,7 +134,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           ? 'Грешен имейл или парола.'
           : /too-many-requests/.test(msg)
             ? 'Твърде много опити. Опитайте отново след минута.'
-            : /operation-not-allowed/.test(msg)
+            : /operation-not-allowed|PASSWORD_LOGIN_DISABLED/.test(msg)
               ? 'Входът с имейл и парола не е активиран в Firebase. Включете го в Console → Authentication → Sign-in method.'
               : /api-key|unauthorized|403/.test(msg)
                 ? 'API ключът на Firebase е ограничен. Проверете настройките на проекта.'
@@ -156,7 +156,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           ? 'Вече съществува профил с този имейл. Влезте вместо да регистрирате нов.'
           : /weak-password/.test(msg)
             ? 'Паролата е твърде слаба — минимум 6 символа.'
-            : /operation-not-allowed/.test(msg)
+            : /operation-not-allowed|PASSWORD_LOGIN_DISABLED/.test(msg)
               ? 'Входът с имейл и парола не е активиран в Firebase (Authentication → Sign-in method).'
               : msg,
       )

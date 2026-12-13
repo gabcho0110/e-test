@@ -294,6 +294,7 @@ export default function Questions() {
       </Card>
 
       <QuestionEditor
+        key={editing ? editing.id || 'new' : 'closed'}
         question={editing}
         subjects={subjects.data}
         onClose={() => setEditing(null)}
@@ -379,13 +380,9 @@ function QuestionEditor({
   const [keywordInput, setKeywordInput] = useState('')
   const [mediaUrl, setMediaUrl] = useState('')
 
-  // reset draft when a different question is opened
-  const [lastId, setLastId] = useState<string | null>(question?.id ?? null)
-  if (question && (question.id !== lastId || (!question.id && lastId !== 'new'))) {
-    setDraft(question)
-    setLastId(question.id || 'new')
-  }
-  if (!question && draft) setDraft(null)
+  // The parent remounts this editor with a `key` based on the question id, so a
+  // fresh draft is created automatically when another question is opened.
+  // Never call setState during render here — it causes an infinite re-render loop.
 
   if (!question || !draft) return null
 

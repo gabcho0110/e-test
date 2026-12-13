@@ -12,6 +12,7 @@ import {
   CreditCard,
   FileText,
   HelpCircle,
+  Layers,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -42,6 +43,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
     items: [
       { to: '/', label: 'Табло', icon: LayoutDashboard },
       { to: '/users', label: 'Потребители и роли', icon: Users, roles: ['superadmin', 'org_admin', 'teacher'] },
+      { to: '/groups', label: 'Групи', icon: Layers, roles: ['superadmin', 'org_admin', 'teacher'] },
       { to: '/organizations', label: 'Организации', icon: Building2, roles: ['superadmin'] },
       { to: '/subjects', label: 'Предмети и дисциплини', icon: BookOpen, roles: ['superadmin', 'org_admin', 'teacher'] },
       { to: '/questions', label: 'Банка с въпроси', icon: HelpCircle, roles: ['superadmin', 'org_admin', 'teacher'] },

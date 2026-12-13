@@ -1,9 +1,10 @@
 import { useMemo, useRef, useState } from 'react'
-import { Download, Eye, Plus, Search, Trash2, Upload, UserPlus, Users as UsersIcon, Layers, Pencil } from 'lucide-react'
+import { Download, Eye, KeyRound, Plus, Search, Trash2, Upload, UserPlus, Users as UsersIcon, Layers, Pencil, Copy } from 'lucide-react'
 import { useAuth, can } from '../lib/auth'
 import { rolesOf, primaryRole } from '../lib/roles'
 import { useOrgContext } from '../lib/hooks'
-import { db, newId } from '../lib/db'
+import { db, getMode, newId } from '../lib/db'
+import { accountErrorMessage, generatePassword, provisionAccount, sendPasswordReset } from '../lib/accounts'
 import { UserDetails } from '../components/UserDetails'
 import { cn, downloadCsv, fmtDate, parseCsv, relativeTime, roleBadgeTone } from '../lib/utils'
 import { ROLE_LABELS, ROLE_HINTS, GROUP_KIND_LABELS, type Group, type GroupKind, type Role, type UserProfile } from '../types'
@@ -47,7 +48,12 @@ export default function UsersPage() {
   const [q, setQ] = useState('')
   const [roleFilter, setRoleFilter] = useState<'all' | Role>('all')
   const [editing, setEditing] = useState<UserProfile | null>(null)
+  const [draftPassword, setDraftPassword] = useState('')
   const [viewing, setViewing] = useState<UserProfile | null>(null)
+  const [accessUser, setAccessUser] = useState<UserProfile | null>(null)
+  const [accessPassword, setAccessPassword] = useState('')
+  const [createdCredentials, setCreatedCredentials] = useState<{ email: string; password: string } | null>(null)
+  const [busy, setBusy] = useState(false)
   const [deleting, setDeleting] = useState<UserProfile | null>(null)
   const [groupModal, setGroupModal] = useState<Group | null>(null)
   const [importOpen, setImportOpen] = useState(false)
@@ -75,21 +81,82 @@ export default function UsersPage() {
     return [...list].sort((a, b) => a.displayName.localeCompare(b.displayName))
   }, [users.data, tab, roleFilter, q])
 
+  /** Creates the Firebase login first, then the tenant profile under the Auth uid. */
+  const activateWithPassword = async (u: UserProfile, password: string) => {
+    const roles = rolesOf(u)
+    const payload: UserProfile = { ...u, roles, role: primaryRole(roles), status: 'active' }
+    const account = await provisionAccount({ email: u.email, password, displayName: u.displayName })
+    // Invited rows are placeholders with a random id; replace them with the real Auth uid.
+    const placeholders = users.data.filter(
+      (x) => x.status === 'invited' && x.id !== account.uid && x.email.toLowerCase() === u.email.toLowerCase(),
+    )
+    await db.create('users', { ...payload, id: account.uid, lastLoginAt: undefined })
+    await Promise.all(placeholders.map((x) => db.remove('users', x.id)))
+    setCreatedCredentials({ email: u.email, password })
+  }
+
   const saveUser = async (u: UserProfile) => {
     // `role` is always kept in sync with the (possibly multiple) `roles`
     const roles = rolesOf(u)
     const payload: UserProfile = { ...u, roles, role: primaryRole(roles) }
+    setBusy(true)
     try {
       if (u.id) {
         await db.update('users', u.id, { ...payload })
         toast('Потребителят е обновен')
+        setEditing(null)
       } else {
-        await db.create('users', { ...payload, id: newId('u') })
-        toast('Потребителят е добавен')
+        if (getMode() === 'demo') {
+          await db.create('users', { ...payload, id: newId('u'), status: 'active' })
+          toast('Потребителят е добавен (демо режим — без реален вход)')
+          setEditing(null)
+        } else {
+          if (draftPassword.length < 6) {
+            toast('Задайте парола с поне 6 символа', 'error')
+            return
+          }
+          await activateWithPassword(u, draftPassword)
+          setEditing(null)
+          setDraftPassword('')
+        }
       }
-      setEditing(null)
-    } catch {
-      toast('Грешка при запис', 'error')
+    } catch (e) {
+      toast(accountErrorMessage(e), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const activateExisting = async () => {
+    if (!accessUser || accessPassword.length < 6) return toast('Задайте парола с поне 6 символа', 'error')
+    setBusy(true)
+    try {
+      if (getMode() === 'demo') {
+        await db.update('users', accessUser.id, { status: 'active' })
+        toast('Профилът е активиран (демо режим — без реален вход)')
+      } else {
+        await activateWithPassword(accessUser, accessPassword)
+      }
+      setAccessUser(null)
+      setAccessPassword('')
+    } catch (e) {
+      toast(accountErrorMessage(e), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const resetPassword = async () => {
+    if (!accessUser) return
+    setBusy(true)
+    try {
+      await sendPasswordReset(accessUser.email)
+      toast(`Изпратен е линк за нова парола до ${accessUser.email}`)
+      setAccessUser(null)
+    } catch (e) {
+      toast(accountErrorMessage(e), 'error')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -161,7 +228,12 @@ export default function UsersPage() {
               <Button variant="outline" onClick={exportUsers}>
                 <Download className="h-4 w-4" /> Експорт
               </Button>
-              <Button onClick={() => setEditing(emptyUser(session!.orgId))}>
+              <Button
+                onClick={() => {
+                  setDraftPassword(getMode() === 'demo' ? '' : generatePassword())
+                  setEditing(emptyUser(session!.orgId))
+                }}
+              >
                 <UserPlus className="h-4 w-4" /> Нов потребител
               </Button>
             </>
@@ -326,7 +398,23 @@ export default function UsersPage() {
                           </IconButton>
                           {canManage && (
                             <>
-                              <IconButton label="Редакция" onClick={() => setEditing(u)}>
+                              <IconButton
+                                label={u.status === 'invited' ? 'Задай парола' : 'Парола'}
+                                onClick={() => {
+                                  setAccessUser(u)
+                                  setAccessPassword(u.status === 'invited' && getMode() !== 'demo' ? generatePassword() : '')
+                                }}
+                                className="hover:bg-brand-50 hover:text-brand-700"
+                              >
+                                <KeyRound className="h-3.5 w-3.5" />
+                              </IconButton>
+                              <IconButton
+                                label="Редакция"
+                                onClick={() => {
+                                  setDraftPassword('')
+                                  setEditing(u)
+                                }}
+                              >
                                 <Pencil className="h-3.5 w-3.5" />
                               </IconButton>
                               <IconButton
@@ -367,7 +455,11 @@ export default function UsersPage() {
             <Button variant="outline" onClick={() => setEditing(null)}>
               Отказ
             </Button>
-            <Button onClick={() => editing && saveUser(editing)} disabled={!editing?.displayName || !editing?.email}>
+            <Button
+              loading={busy}
+              onClick={() => editing && saveUser(editing)}
+              disabled={!editing?.displayName || !editing?.email || (!editing?.id && getMode() !== 'demo' && draftPassword.length < 6)}
+            >
               Запази
             </Button>
           </>
@@ -381,6 +473,28 @@ export default function UsersPage() {
             <Field label="Имейл" required>
               <Input type="email" value={editing.email} onChange={(e) => setEditing({ ...editing, email: e.target.value })} />
             </Field>
+            {!editing.id && (
+              <Field
+                label="Парола за вход"
+                required={getMode() !== 'demo'}
+                hint="Минимум 6 символа. Паролата се пази само във Firebase Authentication."
+                className="sm:col-span-2"
+              >
+                <div className="flex gap-2">
+                  <Input
+                    value={draftPassword}
+                    onChange={(e) => setDraftPassword(e.target.value)}
+                    placeholder="Парола за първи вход"
+                    autoComplete="new-password"
+                  />
+                  {getMode() !== 'demo' && (
+                    <Button variant="outline" size="sm" onClick={() => setDraftPassword(generatePassword())} className="shrink-0">
+                      Генерирай
+                    </Button>
+                  )}
+                </div>
+              </Field>
+            )}
             <Field label="Роли" hint="Може да изберете повече от една — правата се обединяват." className="sm:col-span-2">
               <div className="grid gap-1.5 rounded-lg border border-slate-200 p-2.5 sm:grid-cols-2">
                 {(Object.keys(ROLE_LABELS) as Role[])
@@ -449,11 +563,134 @@ export default function UsersPage() {
                 {groups.data.length === 0 && <p className="text-[12px] text-slate-400">Няма създадени групи.</p>}
               </div>
             </Field>
-            {!editing.id && (
-              <p className="rounded-lg bg-amber-50 px-3 py-2 text-[11.5px] text-amber-800 sm:col-span-2">
-                Потребителят се създава със статус „Поканен“. При първи вход с този имейл профилът се активира автоматично.
+            {!editing.id ? (
+              <p className="rounded-lg bg-brand-50 px-3 py-2 text-[11.5px] text-brand-900 sm:col-span-2">
+                Профилът и паролата ще бъдат създадени веднага във Firebase Authentication. Запазете паролата от полето по-горе и я
+                предайте на потребителя — приложението не я съхранява и не може да я покаже повторно.
+              </p>
+            ) : (
+              <p className="rounded-lg bg-slate-50 px-3 py-2 text-[11.5px] text-slate-600 sm:col-span-2">
+                Паролите се управляват от Firebase Authentication. С бутона <KeyRound className="mx-0.5 inline h-3 w-3" /> на реда
+                можете да изпратите линк за смяна на парола до имейла на потребителя.
               </p>
             )}
+          </div>
+        )}
+      </Modal>
+
+      {/* password / access modal */}
+      <Modal
+        open={!!accessUser}
+        onClose={() => setAccessUser(null)}
+        title={accessUser?.status === 'invited' ? 'Задай парола и активирай достъп' : 'Достъп и парола'}
+        subtitle={accessUser?.email}
+        size="sm"
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setAccessUser(null)}>
+              Отказ
+            </Button>
+            {accessUser?.status === 'invited' ? (
+              <Button
+                loading={busy}
+                disabled={getMode() !== 'demo' && accessPassword.length < 6}
+                onClick={activateExisting}
+              >
+                {getMode() === 'demo' ? 'Активирай' : 'Създай достъп'}
+              </Button>
+            ) : (
+              <Button loading={busy} onClick={resetPassword} disabled={getMode() === 'demo'}>
+                Изпрати линк за нова парола
+              </Button>
+            )}
+          </>
+        }
+      >
+        {accessUser && (
+          <div className="space-y-3.5">
+            <div className="rounded-lg bg-slate-50 px-3 py-2.5">
+              <p className="text-[13px] font-medium text-slate-900">{accessUser.displayName}</p>
+              <p className="text-[11.5px] text-slate-500">{rolesOf(accessUser).map((r) => ROLE_LABELS[r]).join(' · ')}</p>
+            </div>
+            {accessUser.status === 'invited' ? (
+              getMode() === 'demo' ? (
+                <p className="text-[12px] text-slate-600">
+                  В демо режим профилите се активират локално — реални пароли за вход не се създават.
+                </p>
+              ) : (
+                <Field
+                  label="Парола за вход"
+                  required
+                  hint="Ще бъде създаден Firebase профил с този имейл и парола. Запишете паролата преди да затворите прозореца."
+                >
+                  <div className="flex gap-2">
+                    <Input
+                      value={accessPassword}
+                      onChange={(e) => setAccessPassword(e.target.value)}
+                      placeholder="Парола за първи вход"
+                      autoComplete="new-password"
+                    />
+                    <Button variant="outline" size="sm" onClick={() => setAccessPassword(generatePassword())} className="shrink-0">
+                      Генерирай
+                    </Button>
+                  </div>
+                </Field>
+              )
+            ) : (
+              <>
+                <p className="text-[12.5px] leading-relaxed text-slate-600">
+                  Този профил вече има Firebase акаунт. Паролата му е криптирана и не може да бъде прочетена или презаписана от
+                  администраторския интерфейс. Изпратете официален линк за смяна — потребителят ще получи имейл и ще избере нова
+                  парола сам.
+                </p>
+                {getMode() === 'demo' && (
+                  <p className="rounded-lg bg-amber-50 px-3 py-2 text-[11.5px] text-amber-800">
+                    В демо режим не се изпращат реални имейли.
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </Modal>
+
+      {/* credentials are shown once, immediately after creation */}
+      <Modal
+        open={!!createdCredentials}
+        onClose={() => setCreatedCredentials(null)}
+        title="Достъпът е създаден"
+        subtitle="Запазете паролата сега — няма да бъде показана отново."
+        size="sm"
+        footer={
+          <Button onClick={() => setCreatedCredentials(null)}>Готово</Button>
+        }
+      >
+        {createdCredentials && (
+          <div className="space-y-3">
+            <div>
+              <p className="mb-1 text-[11px] uppercase tracking-wide text-slate-400">Имейл за вход</p>
+              <p className="rounded-lg bg-slate-50 px-3 py-2 text-[13px] text-slate-800">{createdCredentials.email}</p>
+            </div>
+            <div>
+              <p className="mb-1 text-[11px] uppercase tracking-wide text-slate-400">Парола</p>
+              <div className="flex items-center gap-2">
+                <code className="min-w-0 flex-1 truncate rounded-lg bg-brand-50 px-3 py-2 font-mono text-[13px] text-brand-900">
+                  {createdCredentials.password}
+                </code>
+                <IconButton
+                  label="Копирай паролата"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(createdCredentials.password)
+                    toast('Паролата е копирана')
+                  }}
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                </IconButton>
+              </div>
+            </div>
+            <p className="text-[11.5px] text-slate-500">
+              Предайте данните на потребителя по безопасен канал. Паролата не се пази в базата данни на платформата.
+            </p>
           </div>
         )}
       </Modal>

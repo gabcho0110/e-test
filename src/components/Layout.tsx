@@ -138,8 +138,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
             </svg>
           </div>
           <div className="min-w-0">
-            <p className="text-[13px] font-semibold leading-tight text-white">Examina</p>
-            <p className="truncate text-[11px] leading-tight text-slate-400">exam platform</p>
+            <p className="text-[13px] font-semibold leading-tight text-white">EasyExam</p>
+            <p className="truncate text-[11px] leading-tight text-slate-400">лесни изпити и тестове</p>
           </div>
           <button className="ml-auto text-slate-400 lg:hidden" onClick={() => setOpen(false)} aria-label="Затвори менюто">
             <X className="h-4 w-4" />

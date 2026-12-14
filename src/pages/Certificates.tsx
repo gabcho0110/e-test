@@ -61,7 +61,7 @@ export default function Certificates() {
           ${c.level ? `<div><p class="muted" style="margin:0">Ниво</p><strong style="font-size:18px">${c.level}</strong></div>` : ''}
         </div>
         <p class="muted" style="margin-top:26px">Сертификат № ${c.number} · издаден на ${fmtDate(c.issuedAt)}</p>
-        <p class="muted" style="font-size:10px">Проверка на автентичността: ${org?.slug}.examina.app/verify/${c.number}</p>
+        <p class="muted" style="font-size:10px">Проверка на автентичността: ${org?.slug}.easyexam.app/verify/${c.number}</p>
       </div>`,
     )
   }

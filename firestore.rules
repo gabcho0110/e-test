@@ -1,7 +1,7 @@
 rules_version = '2';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Examina — multi-tenant isolation
+// EasyExam — multi-tenant isolation
 // Every tenant document carries `orgId`. Access is granted only when the caller's
 // profile belongs to the same organisation, or when the caller is a superadmin.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -44,6 +44,10 @@ service cloud.firestore {
       return hasProfile() ? profile().orgId : '';
     }
 
+    function sameOrg(data) {
+      return hasProfile() && data.orgId == orgOf();
+    }
+
     function isPlatform() {
       return holds('superadmin');
     }
@@ -56,12 +60,74 @@ service cloud.firestore {
       return holds('teacher');
     }
 
-    function isStaff() {
-      return holds('org_admin') || holds('teacher') || holds('proctor');
+    // Teacher + admin keeps the admin view; a plain teacher is scoped to own exams.
+    function isTeacherRestricted() {
+      return isTeacher() && !isAdmin() && !isPlatform();
     }
 
-    function sameOrg(data) {
-      return hasProfile() && data.orgId == orgOf();
+    function isProctorOnly() {
+      return holds('proctor') && !isTeacherRestricted() && !isAdmin() && !isPlatform();
+    }
+
+    function myGroupIds() {
+      return hasProfile() && profile().groupIds != null ? profile().groupIds : [];
+    }
+
+    function examExists(id) {
+      return exists(/databases/$(database)/documents/exams/$(id));
+    }
+
+    function examOwner(id) {
+      return examExists(id) ? get(/databases/$(database)/documents/exams/$(id)).data.createdBy : '';
+    }
+
+    function ownsExamData(data) {
+      return isTeacherRestricted() && sameOrg(data) && data.createdBy == request.auth.uid;
+    }
+
+    function examReadable(data) {
+      return isPlatform() || isAdmin() ||
+        ownsExamData(data) ||
+        (isProctorOnly() && sameOrg(data)) ||
+        (holds('student') && !isTeacherRestricted() && !isProctorOnly() && sameOrg(data) &&
+          data.status != 'draft' && data.groupIds != null && data.groupIds.hasAny(myGroupIds()));
+    }
+
+    function examCreateAllowed(data) {
+      return isPlatform() || ((isAdmin() || ownsExamData(data)) && data.orgId == orgOf());
+    }
+
+    function examUpdateAllowed(next, old) {
+      return isPlatform() ||
+        (isAdmin() && sameOrg(old) && next.orgId == orgOf()) ||
+        (ownsExamData(old) && next.orgId == orgOf() && next.createdBy == request.auth.uid);
+    }
+
+    function attemptReadable(data) {
+      return isPlatform() || isAdmin() ||
+        (isTeacherRestricted() && sameOrg(data) && examOwner(data.examId) == request.auth.uid) ||
+        (isProctorOnly() && sameOrg(data)) ||
+        (sameOrg(data) && data.userId == request.auth.uid);
+    }
+
+    function certReadable(data) {
+      return isPlatform() || isAdmin() ||
+        (isTeacherRestricted() && sameOrg(data) && examOwner(data.examId) == request.auth.uid) ||
+        (isProctorOnly() && sameOrg(data)) ||
+        (sameOrg(data) && data.userId == request.auth.uid);
+    }
+
+    function certWritable(data) {
+      return isPlatform() ||
+        (data.orgId == orgOf() && (
+          isAdmin() ||
+          (isTeacherRestricted() && examOwner(data.examId) == request.auth.uid) ||
+          isProctorOnly()
+        ));
+    }
+
+    function isStaff() {
+      return holds('org_admin') || holds('teacher') || holds('proctor');
     }
 
     function readTenant() {
@@ -123,9 +189,11 @@ service cloud.firestore {
     }
 
     match /exams/{id} {
-      allow read: if readTenant();
-      allow create, update: if writeTenant();
-      allow delete: if isPlatform() || isAdmin();
+      allow read: if examReadable(resource.data);
+      allow create: if examCreateAllowed(request.resource.data);
+      allow update: if examUpdateAllowed(request.resource.data, resource.data);
+      // teachers may remove only their own exams
+      allow delete: if isPlatform() || isAdmin() || ownsExamData(resource.data);
     }
 
     match /scales/{id} {
@@ -136,29 +204,25 @@ service cloud.firestore {
 
     // ── attempts: students own their own attempts ───────────────────────────
     match /attempts/{id} {
-      allow read: if isPlatform() || (
-        sameOrg(resource.data) &&
-        (isStaff() || resource.data.userId == request.auth.uid)
-      );
+      allow read: if attemptReadable(resource.data);
       allow create: if signedIn() && (
         isPlatform() ||
-        (request.resource.data.orgId == orgOf() &&
-         (isStaff() || request.resource.data.userId == request.auth.uid))
+        (request.resource.data.orgId == orgOf() && (
+          isAdmin() ||
+          (isTeacherRestricted() && examOwner(request.resource.data.examId) == request.auth.uid) ||
+          isProctorOnly() ||
+          request.resource.data.userId == request.auth.uid
+        ))
       );
-      allow update: if isPlatform() || (
-        sameOrg(resource.data) &&
-        (isStaff() || resource.data.userId == request.auth.uid)
-      );
-      allow delete: if isPlatform() || isAdmin();
+      allow update: if attemptReadable(resource.data);
+      allow delete: if isPlatform() || isAdmin() ||
+        (isTeacherRestricted() && sameOrg(resource.data) && examOwner(resource.data.examId) == request.auth.uid);
     }
 
     // ── certificates ────────────────────────────────────────────────────────
     match /certificates/{id} {
-      allow read: if isPlatform() || (
-        sameOrg(resource.data) &&
-        (isStaff() || resource.data.userId == request.auth.uid)
-      );
-      allow create, update: if writeTenant();
+      allow read: if certReadable(resource.data);
+      allow create, update: if certWritable(request.resource.data);
       allow delete: if isPlatform() || isAdmin();
     }
 

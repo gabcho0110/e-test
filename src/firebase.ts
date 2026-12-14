@@ -4,7 +4,7 @@ import { getFirestore } from 'firebase/firestore'
 import { getStorage } from 'firebase/storage'
 
 /**
- * Firebase project: e-test-c57c0
+ * Firebase project: e-test-c57c0 (EasyExam)
  * Values can be overridden per-environment through Vite env vars (see .env.example).
  */
 export const firebaseConfig = {

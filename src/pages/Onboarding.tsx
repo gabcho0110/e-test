@@ -48,7 +48,7 @@ export default function Onboarding() {
             </svg>
           </div>
           <div>
-            <p className="text-[14px] font-semibold text-slate-900">Examina</p>
+            <p className="text-[14px] font-semibold text-slate-900">EasyExam</p>
             <p className="text-[11px] text-slate-500">Първоначална настройка</p>
           </div>
         </div>

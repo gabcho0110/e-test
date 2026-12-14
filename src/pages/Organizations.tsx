@@ -146,7 +146,7 @@ export default function Organizations() {
                           <div>
                             <p className="font-medium text-slate-900">{o.name}</p>
                             <p className="text-[11.5px] text-slate-500">
-                              {o.slug}.examina.app {o.customDomain ? `· ${o.customDomain}` : ''}
+                              {o.slug}.easyexam.app {o.customDomain ? `· ${o.customDomain}` : ''}
                             </p>
                           </div>
                         </div>

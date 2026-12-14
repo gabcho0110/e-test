@@ -16,7 +16,7 @@ import {
   CheckCircle2,
 } from 'lucide-react'
 import { useAuth, can } from '../lib/auth'
-import { isStudentView, rolesOf } from '../lib/roles'
+import { isStudentView, isTeacherRestricted, rolesOf } from '../lib/roles'
 import { useOrgContext } from '../lib/hooks'
 import { db } from '../lib/db'
 import { fmtDateTime, p, pct } from '../lib/utils'
@@ -41,6 +41,7 @@ export default function Exams() {
   const [q, setQ] = useState('')
   const [deleting, setDeleting] = useState<Exam | null>(null)
   const isStudent = isStudentView(session?.roles ?? [])
+  const teacherOnly = isTeacherRestricted(session?.roles ?? [])
   const canManage = can(session?.roles, 'author')
 
   const mine = (exam: Exam) => attempts.data.filter((a) => a.examId === exam.id && a.userId === session?.uid)
@@ -69,7 +70,13 @@ export default function Exams() {
 
   const duplicate = async (exam: Exam) => {
     const { id, ...rest } = exam
-    await db.create('exams', { ...rest, id: `e_${Date.now().toString(36)}`, title: `${exam.title} (копие)`, status: 'draft' })
+    await db.create('exams', {
+      ...rest,
+      id: `e_${Date.now().toString(36)}`,
+      title: `${exam.title} (копие)`,
+      status: 'draft',
+      createdBy: session!.uid,
+    })
     toast('Изпитът е копиран като чернова')
   }
 
@@ -82,11 +89,13 @@ export default function Exams() {
     <div>
       <PageHeader
         breadcrumb="Изпити"
-        title={isStudent ? 'Моите изпити' : 'Изпити и тестове'}
+        title={isStudent ? 'Моите изпити' : teacherOnly ? 'Моите тестове' : 'Изпити и тестове'}
         subtitle={
           isStudent
             ? 'Изпити, зададени за вашите групи. Можете да продължите започнат опит.'
-            : 'Създаване на изпити от банката с въпроси, случайни варианти, време и правила за оценяване.'
+            : teacherOnly
+              ? 'Виждате и управлявате само изпитите, които сте създали вие.'
+              : 'Създаване на изпити от банката с въпроси, случайни варианти, време и правила за оценяване.'
         }
         actions={
           canManage && (

@@ -255,7 +255,7 @@ export default function Settings() {
                     <div>
                       <p className="text-[13px] font-semibold text-slate-900">{orgDraft.name}</p>
                       <p className="text-[10.5px] text-slate-500">
-                        {orgDraft.slug}.examina.app
+                        {orgDraft.slug}.easyexam.app
                       </p>
                     </div>
                   </div>
@@ -411,7 +411,7 @@ export default function Settings() {
           <Card>
             <CardHead title="Примерна заявка" />
             <pre className="overflow-x-auto rounded-lg bg-slate-900 p-3 text-[10.5px] leading-relaxed text-slate-200">
-{`curl https://api.examina.app/v1/results \\
+{`curl https://api.easyexam.app/v1/results \\
   -H "Authorization: Bearer exm_live_..." \\
   -H "X-Org: ${org?.slug ?? 'org'}" \\
   -G -d "examId=e_db"`}

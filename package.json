@@ -1,9 +1,9 @@
 {
-  "name": "e-test",
+  "name": "easyexam",
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Examina — multi-tenant SaaS platform for online exams, tests and assessment (universities, schools, language centers, training academies)",
+  "description": "EasyExam — multi-tenant SaaS platform for online exams, tests and assessment (universities, schools, language centers, training academies)",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

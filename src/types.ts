@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// Examina — core domain model
+// EasyExam — core domain model
 // Multi-tenant SaaS: every tenant-scoped document carries an `orgId`.
 // ─────────────────────────────────────────────────────────────────────────────
 

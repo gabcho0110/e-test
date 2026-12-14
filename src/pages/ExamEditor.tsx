@@ -14,6 +14,7 @@ import {
   Users,
 } from 'lucide-react'
 import { useAuth } from '../lib/auth'
+import { ownsExam } from '../lib/roles'
 import { useOrgContext } from '../lib/hooks'
 import { db, newId } from '../lib/db'
 import { buildVariantItems } from '../lib/grading'
@@ -97,7 +98,17 @@ export default function ExamEditor() {
       return
     }
     db.get<Exam>('exams', examId).then((e) => {
-      if (e) setDraft(e)
+      if (!e) {
+        toast('Изпитът не е намерен или нямате достъп до него', 'error')
+        navigate('/exams')
+        return
+      }
+      if (!ownsExam(e, session)) {
+        toast('Можете да редактирате само своите изпити', 'error')
+        navigate('/exams')
+        return
+      }
+      setDraft(e)
     })
   }, [examId, session, org?.settings.defaultScaleId, subjects.data, scales.data])
 

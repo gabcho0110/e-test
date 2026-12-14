@@ -43,8 +43,8 @@ export default function Login() {
             </svg>
           </div>
           <div>
-            <p className="text-[15px] font-semibold text-white">Examina</p>
-            <p className="text-[11px] text-slate-400">exam platform · multi-tenant SaaS</p>
+            <p className="text-[15px] font-semibold text-white">EasyExam</p>
+            <p className="text-[11px] text-slate-400">лесни изпити и тестове · multi-tenant SaaS</p>
           </div>
         </div>
 
@@ -87,7 +87,7 @@ export default function Login() {
         <div className="mx-auto w-full max-w-[420px]">
           <div className="mb-6 flex items-center gap-2 lg:hidden">
             <div className="grid h-8 w-8 place-items-center rounded-lg bg-brand-600 text-white">E</div>
-            <p className="font-semibold text-slate-900">Examina</p>
+            <p className="font-semibold text-slate-900">EasyExam</p>
           </div>
 
           <div className="mb-6 flex rounded-lg bg-slate-100 p-1">

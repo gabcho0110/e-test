@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useAuth } from './auth'
 import { db, type DbQuery } from './db'
+import { isTeacherRestricted, rolesOf } from './roles'
 import type { Attempt, Certificate, Exam, Group, GradingScale, Question, Subject, UserProfile } from '../types'
 
 /** Loads a collection filtered by the current tenant, with real-time updates. */
@@ -38,14 +39,30 @@ export function useCollection<T>(col: string, extraWhere: DbQuery['where'] = [],
 
 /** Everything a page typically needs about the current tenant, loaded once. */
 export function useOrgContext() {
+  const { session } = useAuth()
+  const teacherOnly = isTeacherRestricted(rolesOf(session))
   const users = useCollection<UserProfile>('users')
   const groups = useCollection<Group>('groups')
   const subjects = useCollection<Subject>('subjects')
   const questions = useCollection<Question>('questions')
-  const exams = useCollection<Exam>('exams')
-  const attempts = useCollection<Attempt>('attempts')
+  // A teacher without admin rights is scoped to exams they created.
+  const exams = useCollection<Exam>(
+    'exams',
+    teacherOnly ? [['createdBy', '==', session!.uid]] : [],
+  )
+  const attemptsRaw = useCollection<Attempt>('attempts')
   const scales = useCollection<GradingScale>('scales')
-  const certificates = useCollection<Certificate>('certificates')
+  const certificatesRaw = useCollection<Certificate>('certificates')
+
+  const examIds = useMemo(() => new Set(exams.data.map((e) => e.id)), [exams.data])
+  const attempts = useMemo(
+    () => (teacherOnly ? { ...attemptsRaw, data: attemptsRaw.data.filter((a) => examIds.has(a.examId)) } : attemptsRaw),
+    [teacherOnly, attemptsRaw, examIds],
+  )
+  const certificates = useMemo(
+    () => (teacherOnly ? { ...certificatesRaw, data: certificatesRaw.data.filter((c) => examIds.has(c.examId)) } : certificatesRaw),
+    [teacherOnly, certificatesRaw, examIds],
+  )
 
   const maps = useMemo(
     () => ({

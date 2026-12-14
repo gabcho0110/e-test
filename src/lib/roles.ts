@@ -66,6 +66,24 @@ export function isStudentView(roles: Role[]): boolean {
   return roles.includes('student') && !can(roles, 'author')
 }
 
+/**
+ * A teacher without admin rights works only with their own exams.
+ * Admin/superadmin roles always keep the org-wide view, even if combined with teacher.
+ */
+export function isTeacherRestricted(roles: Role[]): boolean {
+  return roles.includes('teacher') && !can(roles, 'manage')
+}
+
+/** May this user open or change this exam? Admins: all exams. Teachers: only their own. */
+export function ownsExam(
+  exam: { createdBy?: string } | null | undefined,
+  session: { uid?: string; roles?: Role[]; role?: Role } | null | undefined,
+): boolean {
+  if (!exam || !session) return false
+  if (can(session.roles ?? session.role ?? [], 'manage')) return true
+  return isTeacherRestricted(rolesOf(session)) && exam.createdBy === session.uid
+}
+
 /** Human-readable summary, e.g. "Администратор · Преподавател". */
 export function rolesLabel(roles: Role[], labels: Record<Role, string>): string {
   return roles.map((r) => labels[r]).join(' · ')

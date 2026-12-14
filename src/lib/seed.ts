@@ -367,7 +367,7 @@ export function buildSeed(): SeedBundle {
       roles: (u.roles?.length ? u.roles : [u.role]) as Role[],
     } as UserProfile)
 
-  pushUser({ id: 'u_super', orgId: 'org_uni', displayName: 'Александър Димитров', email: 'admin@examina.app', role: 'superadmin' })
+  pushUser({ id: 'u_super', orgId: 'org_uni', displayName: 'Александър Димитров', email: 'admin@easyexam.app', role: 'superadmin' })
   pushUser({ id: 'u_uni_admin', orgId: 'org_uni', displayName: 'проф. Даниела Ковачева', email: 'd.kovacheva@almamater.bg', role: 'org_admin', faculty: 'ФМИ' })
   pushUser({ id: 'u_uni_teacher1', orgId: 'org_uni', displayName: 'доц. Иван Петров', email: 'i.petrov@almamater.bg', role: 'teacher', faculty: 'ФМИ' })
   pushUser({ id: 'u_uni_teacher2', orgId: 'org_uni', displayName: 'гл. ас. Елена Стоянова', email: 'e.stoyanova@almamater.bg', role: 'teacher', faculty: 'ФМИ' })

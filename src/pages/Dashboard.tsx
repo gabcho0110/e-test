@@ -20,24 +20,24 @@ import {
   CalendarClock,
   ClipboardCheck,
   FileText,
-  Plus,
   ShieldAlert,
   Users,
   Radio,
 } from 'lucide-react'
 import { useAuth, can } from '../lib/auth'
 import { isStudentView, rolesOf } from '../lib/roles'
+import { isExamVisibleToStudent, examRoster } from '../lib/exams'
 import { useOrgContext } from '../lib/hooks'
 import { fmtDate, fmtDateTime, p, pct, relativeTime } from '../lib/utils'
 import { passed, riskLabel, riskTone, scoreAnswer } from '../lib/grading'
-import { Badge, Button, Card, CardHead, EmptyState, Progress, Stat } from '../components/ui'
+import { Badge, Card, CardHead, EmptyState, Progress, Stat } from '../components/ui'
 import { QUESTION_TYPE_LABELS } from '../types'
 
 const CHART_COLORS = ['#7f00e5', '#0f766e', '#c2410c', '#7c3aed', '#be123c']
 
 export default function Dashboard() {
   const { session, org } = useAuth()
-  const { users, exams, attempts, questions, subjects, groups, maps } = useOrgContext()
+  const { users, exams, attempts, subjects, groups, maps } = useOrgContext()
   const isStudent = isStudentView(session?.roles ?? [])
 
   const myAttempts = useMemo(
@@ -45,13 +45,13 @@ export default function Dashboard() {
     [attempts.data, session?.uid],
   )
   const pool = isStudent ? myAttempts : attempts.data
-  const graded = pool.filter((a) => a.status !== 'in_progress')
+  const graded = pool.filter((a) => a.status === 'graded')
   const avgScore = graded.length ? graded.reduce((s, a) => s + a.percent, 0) / graded.length : 0
 
   const visibleExams = useMemo(() => {
     if (!isStudent) return exams.data
-    const myGroups = users.data.find((u) => u.id === session?.uid)?.groupIds ?? []
-    return exams.data.filter((e) => e.status !== 'draft' && e.groupIds.some((g) => myGroups.includes(g)))
+    const me = users.data.find((u) => u.id === session?.uid)
+    return exams.data.filter((e) => e.status !== 'draft' && isExamVisibleToStudent(e, me))
   }, [exams.data, isStudent, session?.uid, users.data])
 
   const activeExams = visibleExams.filter((e) => e.status === 'active')
@@ -61,9 +61,7 @@ export default function Dashboard() {
     .slice(0, 4)
 
   const live = activeExams.map((exam) => {
-    const roster = users.data.filter(
-      (u) => rolesOf(u).includes('student') && u.groupIds.some((g) => exam.groupIds.includes(g)),
-    )
+    const roster = examRoster(exam, users.data)
     const started = attempts.data.filter((a) => a.examId === exam.id && a.status === 'in_progress').length
     const done = attempts.data.filter((a) => a.examId === exam.id && a.status !== 'in_progress').length
     return { exam, roster: roster.length, started, done }
@@ -150,20 +148,6 @@ export default function Dashboard() {
               : `Обобщение на активността в ${org?.name ?? 'организацията'}.`}
           </p>
         </div>
-        {can(session?.roles, 'author') && (
-          <div className="flex gap-2">
-            <Link to="/exams/new">
-              <Button>
-                <Plus className="h-4 w-4" /> Нов изпит
-              </Button>
-            </Link>
-            <Link to="/questions">
-              <Button variant="outline">
-                <FileText className="h-4 w-4" /> Банка с въпроси
-              </Button>
-            </Link>
-          </div>
-        )}
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -413,16 +397,16 @@ export default function Dashboard() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-3">
-        <Link to="/questions" className="card group p-4 transition hover:border-brand-300 hover:shadow-md">
+        <Link to="/exams" className="card group p-4 transition hover:border-brand-300 hover:shadow-md">
           <div className="flex items-center justify-between">
             <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand-50 text-brand-600">
               <FileText className="h-4 w-4" />
             </span>
             <ArrowUpRight className="h-4 w-4 text-slate-300 transition group-hover:text-brand-500" />
           </div>
-          <p className="mt-3 text-[13px] font-medium text-slate-800">Банка с въпроси</p>
+          <p className="mt-3 text-[13px] font-medium text-slate-800">Изпити и тестове</p>
           <p className="mt-0.5 text-[11.5px] text-slate-500">
-            {questions.data.length} въпроса · {subjects.data.length} предмета
+            {exams.data.length} изпита · {subjects.data.length} предмета
           </p>
         </Link>
         <Link to="/users" className="card group p-4 transition hover:border-brand-300 hover:shadow-md">

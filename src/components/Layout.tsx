@@ -11,7 +11,6 @@ import {
   ClipboardCheck,
   CreditCard,
   FileText,
-  HelpCircle,
   Layers,
   LayoutDashboard,
   LogOut,
@@ -46,7 +45,6 @@ const NAV: { section: string; items: NavItem[] }[] = [
       { to: '/groups', label: 'Групи', icon: Layers, roles: ['superadmin', 'org_admin', 'teacher'] },
       { to: '/organizations', label: 'Организации', icon: Building2, roles: ['superadmin'] },
       { to: '/subjects', label: 'Предмети и дисциплини', icon: BookOpen, roles: ['superadmin', 'org_admin', 'teacher'] },
-      { to: '/questions', label: 'Банка с въпроси', icon: HelpCircle, roles: ['superadmin', 'org_admin', 'teacher'] },
     ],
   },
   {
@@ -107,7 +105,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
     return () => document.removeEventListener('mousedown', onClick)
   }, [])
 
-  const unread = notifs.filter((n) => !n.read && (n.userId === '*' || n.userId === session?.uid)).length
+  const staffAudience = (session?.roles ?? []).some((r) => r === 'superadmin' || r === 'org_admin' || r === 'teacher' || r === 'proctor')
+  const visibleNotifs = notifs.filter((n) =>
+    n.audience === 'staff' ? staffAudience : n.userId === '*' || n.userId === session?.uid,
+  )
+  const unread = visibleNotifs.filter((n) => !n.read).length
 
   const sections = useMemo(
     () =>
@@ -255,8 +257,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     <span className="text-[11px] text-slate-500">{unread} нови</span>
                   </div>
                   <div className="max-h-[340px] overflow-y-auto">
-                    {notifs.length === 0 && <p className="px-4 py-8 text-center text-xs text-slate-500">Няма известия</p>}
-                    {notifs.map((n) => (
+                    {visibleNotifs.length === 0 && <p className="px-4 py-8 text-center text-xs text-slate-500">Няма известия</p>}
+                    {visibleNotifs.map((n) => (
                       <button
                         key={n.id}
                         onClick={async () => {

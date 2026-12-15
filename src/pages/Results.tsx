@@ -14,7 +14,7 @@ import { useAuth } from '../lib/auth'
 import { isStudentView } from '../lib/roles'
 import { useOrgContext } from '../lib/hooks'
 import { downloadCsv, fmtDateTime, printHtml } from '../lib/utils'
-import { gradeFor, passed } from '../lib/grading'
+import { gradeFor, passed, scoreAnswer } from '../lib/grading'
 import { Badge, Button, Card, CardHead, EmptyState, PageHeader, Progress, Select, Stat, Tabs, useToast } from '../components/ui'
 import { QUESTION_TYPE_LABELS } from '../types'
 
@@ -27,7 +27,8 @@ export default function Results() {
   const [tab, setTab] = useState<'summary' | 'ranking' | 'questions'>('summary')
 
   const pool = useMemo(() => {
-    let list = attempts.data.filter((a) => a.status !== 'in_progress')
+    // Students only see results that a teacher has already reviewed and published.
+    let list = attempts.data.filter((a) => (isStudent ? a.status === 'graded' : a.status !== 'in_progress'))
     if (isStudent) list = list.filter((a) => a.userId === session?.uid)
     if (examFilter !== 'all') list = list.filter((a) => a.examId === examFilter)
     return list
@@ -71,12 +72,7 @@ export default function Results() {
         s.total += item.points
         if (ans) {
           if (q.type === 'open') s.score += (a.manualScores?.[q.id] ?? 0)
-          else {
-            const correct = q.options.filter((o) => o.correct).map((o) => o.id)
-            const hits = ans.selected.filter((x) => correct.includes(x)).length
-            const miss = ans.selected.filter((x) => !correct.includes(x)).length
-            s.score += Math.max(0, (hits - miss) / (correct.length || 1)) * item.points
-          }
+          else s.score += scoreAnswer({ ...q, points: item.points }, ans, true)
         }
         stats.set(q.id, s)
       }),

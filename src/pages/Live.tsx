@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react'
-import { AlertTriangle, Clock, Eye, Radio, ShieldAlert, UserCheck, Zap } from 'lucide-react'
-import { useAuth } from '../lib/auth'
-import { rolesOf } from '../lib/roles'
+import { AlertTriangle, Clock, Eye, Radio, ShieldAlert, Trash2, UserCheck, Zap } from 'lucide-react'
+import { useAuth, can } from '../lib/auth'
 import { useOrgContext } from '../lib/hooks'
 import { db } from '../lib/db'
 import { clock, fmtDateTime, fmtTime, relativeTime } from '../lib/utils'
-import { riskLabel, riskTone, VIOLATION_LABELS } from '../lib/grading'
+import { answerHasContent, riskLabel, riskTone, VIOLATION_LABELS } from '../lib/grading'
 import { submitAttempt } from '../lib/attempts'
-import { Badge, Button, Card, CardHead, ConfirmDialog, EmptyState, Modal, PageHeader, Progress, Stat, useToast } from '../components/ui'
-import type { Attempt } from '../types'
+import { examRoster } from '../lib/exams'
+import { Badge, Button, Card, CardHead, ConfirmDialog, EmptyState, IconButton, Modal, PageHeader, Progress, Stat, useToast } from '../components/ui'
+import type { Attempt, Exam } from '../types'
 import { cn } from '../lib/utils'
 
 export default function Live() {
@@ -17,6 +17,8 @@ export default function Live() {
   const { exams, attempts, users, questions, maps } = useOrgContext()
   const [watching, setWatching] = useState<Attempt | null>(null)
   const [forcing, setForcing] = useState<Attempt | null>(null)
+  const [deleting, setDeleting] = useState<Exam | null>(null)
+  const canDelete = can(session?.roles, 'author')
 
   const active = exams.data.filter((e) => e.status === 'active')
 
@@ -25,7 +27,7 @@ export default function Live() {
       active.map((exam) => {
         const all = attempts.data.filter((a) => a.examId === exam.id)
         const live = all.filter((a) => a.status === 'in_progress')
-        const roster = users.data.filter((u) => rolesOf(u).includes('student') && u.groupIds.some((g) => exam.groupIds.includes(g)))
+        const roster = examRoster(exam, users.data)
         return { exam, live, done: all.length - live.length, roster: roster.length }
       }),
     [active, attempts.data, users.data],
@@ -38,9 +40,29 @@ export default function Live() {
     const exam = maps.examById.get(a.examId)
     if (!exam) return
     const scale = maps.scaleById.get(exam.scaleId)
-    await submitAttempt({ attempt: a, exam, questions: questions.data, scale: scale ?? undefined })
+    await submitAttempt({
+      attempt: a,
+      exam,
+      questions: questions.data,
+      scale: scale ?? undefined,
+      studentName: maps.userById.get(a.userId)?.displayName,
+    })
     toast('Работата е принудително предадена')
     setForcing(null)
+  }
+
+  const removeLiveExam = async () => {
+    if (!deleting) return
+    try {
+      const related = attempts.data.filter((a) => a.examId === deleting.id)
+      await Promise.all(related.map((a) => db.remove('attempts', a.id)))
+      await db.remove('exams', deleting.id)
+      toast(`Изпитът „${deleting.title}“ и сесиите му са изтрити`)
+    } catch {
+      toast('Грешка при изтриване на изпита', 'error')
+    } finally {
+      setDeleting(null)
+    }
   }
 
   return (
@@ -87,6 +109,15 @@ export default function Live() {
                   <div className="flex items-center gap-2">
                     <Badge tone="green">{live.length} в процес</Badge>
                     <Badge tone="slate">{done} предадени</Badge>
+                    {canDelete && (
+                      <IconButton
+                        label="Изтрий изпита"
+                        className="hover:bg-rose-50 hover:text-rose-600"
+                        onClick={() => setDeleting(exam)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </IconButton>
+                    )}
                   </div>
                 }
               />
@@ -115,7 +146,7 @@ export default function Live() {
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {live.map((a) => {
-                        const answered = Object.values(a.answers).filter((x) => x.selected.length || x.text.trim()).length
+                        const answered = Object.values(a.answers).filter((x) => answerHasContent(x)).length
                         const left = Math.max(0, Math.floor((new Date(a.deadlineAt).getTime() - Date.now()) / 1000))
                         return (
                           <tr key={a.id} className="row-hover">
@@ -195,7 +226,7 @@ export default function Live() {
               <div className="flex flex-wrap gap-1.5">
                 {watching.snapshot.map((item, i) => {
                   const ans = watching.answers[item.questionId]
-                  const done = ans && (ans.selected.length > 0 || ans.text.trim().length > 0)
+                  const done = answerHasContent(ans)
                   return (
                     <span
                       key={item.questionId}
@@ -252,6 +283,20 @@ export default function Live() {
         confirmLabel="Предай сега"
         onCancel={() => setForcing(null)}
         onConfirm={() => forcing && forceSubmit(forcing)}
+      />
+
+      <ConfirmDialog
+        open={!!deleting}
+        title="Изтриване на изпит на живо"
+        danger
+        message={
+          <>
+            Изпитът <strong>{deleting?.title}</strong> и всички негови сесии/резултати ще бъдат изтрити. Участниците ще бъдат изключени от сесията. Действието е необратимо.
+          </>
+        }
+        confirmLabel="Изтрий изпита"
+        onCancel={() => setDeleting(null)}
+        onConfirm={removeLiveExam}
       />
     </div>
   )

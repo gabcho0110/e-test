@@ -70,22 +70,24 @@ export async function submitAttempt(opts: {
   questions: Question[]
   scale?: { bands: { min: number; max: number; label: string }[] }
   autoSubmit?: boolean
+  studentName?: string
 }) {
-  const { attempt, exam, questions, scale, autoSubmit } = opts
+  const { attempt, exam, questions, scale, autoSubmit, studentName } = opts
   const { autoScore, maxScore } = autoScoreAttempt(
     attempt.snapshot,
     attempt.answers,
     questions,
     exam.settings.partialCredit,
   )
-  const hasOpen = attempt.snapshot.some((i) => questions.find((q) => q.id === i.questionId)?.type === 'open')
   const total = autoScore
   const percent = maxScore ? Math.round((total / maxScore) * 1000) / 10 : 0
   const grade = gradeFor(percent, scale as never)
   const now = new Date().toISOString()
 
+  // Every submission waits for the teacher to review and publish the result.
+  // The auto score is stored right away, but the student only sees it after grading.
   const patch: Partial<Attempt> = {
-    status: hasOpen ? 'submitted' : 'graded',
+    status: 'submitted',
     submittedAt: now,
     autoScore,
     maxScore,
@@ -96,18 +98,31 @@ export async function submitAttempt(opts: {
   }
   await db.update('attempts', attempt.id, patch as Record<string, unknown>)
 
+  // 1) The student gets a confirmation that the work was submitted (no score yet).
   await db.create('notifications', {
     id: newId('nt'),
     orgId: attempt.orgId,
     userId: attempt.userId,
-    title: hasOpen ? 'Работата е предадена' : 'Резултатът е готов',
-    body: hasOpen
-      ? `„${exam.title}“ чака ръчна проверка на отворените въпроси.`
-      : `„${exam.title}“: ${percent}% (${grade}).`,
-    kind: hasOpen ? 'exam' : 'result',
+    title: 'Работата е предадена',
+    body: `„${exam.title}“ е предадена и чака проверка от преподавател. Резултатът ще се появи в „Моите резултати“ след публикуване.`,
+    kind: 'exam',
     read: false,
     createdAt: now,
-    link: '/results',
+    link: '/exams',
+  })
+
+  // 2) One staff-wide notification: every admin, teacher and proctor sees it.
+  await db.create('notifications', {
+    id: newId('nt'),
+    orgId: attempt.orgId,
+    userId: '*',
+    audience: 'staff',
+    title: `Предаден тест: ${exam.title}`,
+    body: `${studentName || 'Участник'} предаде теста „${exam.title}“ и чака проверка.`,
+    kind: 'exam',
+    read: false,
+    createdAt: now,
+    link: '/grading',
   })
 
   return { ...attempt, ...patch } as Attempt

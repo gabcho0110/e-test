@@ -84,7 +84,7 @@ export interface Subject {
   color: string
 }
 
-export type QuestionType = 'single' | 'multiple' | 'truefalse' | 'open' | 'numeric'
+export type QuestionType = 'single' | 'multiple' | 'truefalse' | 'open' | 'numeric' | 'puzzle'
 
 export interface MediaRef {
   kind: 'image' | 'video' | 'audio'
@@ -98,6 +98,13 @@ export interface QuestionOption {
   correct: boolean
 }
 
+/** A definition → meaning pair used by the matching "puzzle" question type. */
+export interface PuzzlePair {
+  id: string
+  left: string
+  right: string
+}
+
 export interface Question {
   id: string
   orgId: string
@@ -106,6 +113,8 @@ export interface Question {
   text: string
   media: MediaRef[]
   options: QuestionOption[]
+  /** matching pairs for puzzle questions */
+  pairs?: PuzzlePair[]
   /** accepted keywords for open questions (used by the AI pre-grader) */
   acceptedKeywords: string[]
   numericAnswer?: number
@@ -153,12 +162,16 @@ export interface Exam {
   poolCount: number
   variants: number
   durationMin: number
+  /** Optional per-question time (minutes); total duration is derived from it. */
+  minutesPerQuestion?: number
   opensAt: string
   closesAt: string
   passScore: number
   maxAttempts: number
   scaleId: string
   groupIds: string[]
+  /** Individual students who may take this exam (in addition to groupIds). */
+  assignedUserIds?: string[]
   settings: ExamSettings
   status: 'draft' | 'scheduled' | 'active' | 'closed'
   createdAt: string
@@ -228,13 +241,23 @@ export interface GradingScale {
 export interface Certificate {
   id: string
   orgId: string
+  /** Empty for manually issued certificates (not tied to an attempt). */
   attemptId: string
   userId: string
+  /** Empty for manually issued certificates. */
   examId: string
   number: string
   issuedAt: string
   level?: string
   score: number
+  /** Manual certificate details */
+  manual?: boolean
+  title?: string
+  description?: string
+  signerName?: string
+  /** Data URL of the drawn electronic signature */
+  signatureDataUrl?: string
+  issuedBy?: string
 }
 
 export interface Notification {
@@ -247,6 +270,8 @@ export interface Notification {
   read: boolean
   createdAt: string
   link?: string
+  /** When set to "staff", only admins/teachers/proctors see this notification. */
+  audience?: 'staff'
 }
 
 export interface AuditEntry {
@@ -309,7 +334,7 @@ export const PLANS: Plan[] = [
     seats: 50,
     examsPerMonth: 20,
     aiCredits: 100,
-    features: ['До 50 потребители', '20 изпита / месец', 'Банка с въпроси', 'Автоматично оценяване', 'Имейл известия'],
+    features: ['До 50 потребители', '20 изпита / месец', 'Създаване на тестове', 'Автоматично оценяване', 'Имейл известия'],
   },
   {
     id: 'school',
@@ -381,6 +406,7 @@ export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   truefalse: 'Вярно / Невярно',
   open: 'Отворен отговор',
   numeric: 'Числов отговор',
+  puzzle: 'Пъзел (свързване)',
 }
 
 export const DIFFICULTY_LABELS: Record<number, string> = {

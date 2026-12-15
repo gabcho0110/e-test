@@ -8,8 +8,9 @@ import UsersPage from './pages/Users'
 import Groups from './pages/Groups'
 import Organizations from './pages/Organizations'
 import SubjectsPage from './pages/Subjects'
-import Questions from './pages/Questions'
 import Exams from './pages/Exams'
+import TestBuilder from './pages/TestBuilder'
+import ExamAssign from './pages/ExamAssign'
 import ExamEditor from './pages/ExamEditor'
 import Schedule from './pages/Schedule'
 import Live from './pages/Live'
@@ -56,9 +57,10 @@ export default function App() {
               <Route path="/groups" element={<Groups />} />
               <Route path="/organizations" element={<Organizations />} />
               <Route path="/subjects" element={<SubjectsPage />} />
-              <Route path="/questions" element={<Questions />} />
+              <Route path="/questions" element={<Navigate to="/exams" replace />} />
               <Route path="/exams" element={<Exams />} />
-              <Route path="/exams/new" element={<ExamEditor />} />
+              <Route path="/tests/new" element={<TestBuilder />} />
+              <Route path="/exams/new" element={<ExamAssign />} />
               <Route path="/exams/:examId" element={<ExamEditor />} />
               <Route path="/schedule" element={<Schedule />} />
               <Route path="/live" element={<Live />} />

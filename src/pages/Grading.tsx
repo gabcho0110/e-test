@@ -122,6 +122,7 @@ export default function Grading() {
 
 function GradingPanel({ attempt, onClose }: { attempt: Attempt | null; onClose: () => void }) {
   const toast = useToast()
+  const { session } = useAuth()
   const { questions, exams, users, attempts, maps } = useOrgContext()
   const [scores, setScores] = useState<Record<string, number>>({})
   const [feedback, setFeedback] = useState('')
@@ -179,7 +180,7 @@ function GradingPanel({ attempt, onClose }: { attempt: Attempt | null; onClose: 
       grade: gradeFor(percent, scale),
       feedback,
       status: 'graded',
-      gradedBy: 'current',
+      gradedBy: session?.uid ?? 'current',
       gradedAt: new Date().toISOString(),
     }
     await db.update('attempts', attempt.id, patch)
@@ -271,6 +272,34 @@ function GradingPanel({ attempt, onClose }: { attempt: Attempt | null; onClose: 
                       </span>
                     </div>
                   </>
+                ) : q.type === 'puzzle' ? (
+                  <div className="mt-2 space-y-1.5">
+                    {(q.pairs ?? []).map((pair, i) => {
+                      const chosenId = ans?.selected[i]
+                      const chosen = (q.pairs ?? []).find((x) => x.id === chosenId)
+                      const ok = chosenId === pair.id
+                      return (
+                        <div key={pair.id} className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
+                          <span className="rounded bg-slate-50 px-2 py-0.5 text-slate-700">{pair.left}</span>
+                          <span className="text-slate-400">→</span>
+                          <span
+                            className={cn(
+                              'rounded px-2 py-0.5',
+                              ok
+                                ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                                : 'bg-rose-50 text-rose-700 ring-1 ring-rose-200',
+                            )}
+                          >
+                            {ok ? '✓ ' : '✕ '}
+                            {chosen?.right ?? '—'}
+                          </span>
+                          {!ok && (
+                            <span className="text-[11px] text-emerald-700">вярно: {pair.right}</span>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
                 ) : (
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {q.options.map((o) => {

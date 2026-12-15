@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { CalendarDays, ChevronLeft, ChevronRight, Clock, Plus, Users } from 'lucide-react'
 import { useAuth, can } from '../lib/auth'
 import { isStudentView } from '../lib/roles'
+import { isExamVisibleToStudent } from '../lib/exams'
 import { useOrgContext } from '../lib/hooks'
 import { fmtDateTime } from '../lib/utils'
 import { Badge, Button, Card, CardHead, EmptyState, PageHeader, Tabs } from '../components/ui'
@@ -22,8 +23,8 @@ export default function Schedule() {
 
   const visible = useMemo(() => {
     if (!isStudentView(session?.roles ?? [])) return exams.data
-    const my = users.data.find((u) => u.id === session?.uid)?.groupIds ?? []
-    return exams.data.filter((e) => e.status !== 'draft' && e.groupIds.some((g) => my.includes(g)))
+    const me = users.data.find((u) => u.id === session?.uid)
+    return exams.data.filter((e) => e.status !== 'draft' && isExamVisibleToStudent(e, me))
   }, [exams.data, session, users.data])
 
   const days = useMemo(() => {

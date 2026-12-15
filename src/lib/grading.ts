@@ -74,9 +74,23 @@ export function scoreAnswer(question: Question, answer: Answer | undefined, part
     case 'open':
       // Open answers are graded by a human; the AI pre-grader only proposes a value.
       return 0
+    case 'puzzle': {
+      const pairs = question.pairs ?? []
+      if (!pairs.length) return 0
+      // answer.selected[i] holds the id of the right-hand pair chosen for left item i
+      const correct = pairs.filter((pair, i) => answer.selected[i] === pair.id).length
+      if (!partialCredit) return correct === pairs.length ? pts : 0
+      return Math.round((correct / pairs.length) * pts * 100) / 100
+    }
     default:
       return 0
   }
+}
+
+/** True when an answer has any user-provided content (works for puzzle/select/text). */
+export function answerHasContent(answer: Answer | undefined): boolean {
+  if (!answer) return false
+  return answer.selected.some((x) => !!x) || answer.text.trim().length > 0
 }
 
 export const isObjective = (q: Question) => q.type !== 'open'

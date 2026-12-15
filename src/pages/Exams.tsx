@@ -16,7 +16,8 @@ import {
   CheckCircle2,
 } from 'lucide-react'
 import { useAuth, can } from '../lib/auth'
-import { isStudentView, isTeacherRestricted, rolesOf } from '../lib/roles'
+import { isStudentView, isTeacherRestricted } from '../lib/roles'
+import { examRoster, isExamVisibleToStudent } from '../lib/exams'
 import { useOrgContext } from '../lib/hooks'
 import { db } from '../lib/db'
 import { fmtDateTime, p, pct } from '../lib/utils'
@@ -49,8 +50,8 @@ export default function Exams() {
   const visible = useMemo(() => {
     let list = exams.data
     if (isStudent) {
-      const myGroups = users.data.find((u) => u.id === session?.uid)?.groupIds ?? []
-      list = list.filter((e) => e.status !== 'draft' && e.groupIds.some((g) => myGroups.includes(g)))
+      const me = users.data.find((u) => u.id === session?.uid)
+      list = list.filter((e) => e.status !== 'draft' && isExamVisibleToStudent(e, me))
     }
     if (tab !== 'all') list = list.filter((e) => e.status === tab)
     if (q.trim()) list = list.filter((e) => e.title.toLowerCase().includes(q.toLowerCase()))
@@ -92,18 +93,25 @@ export default function Exams() {
         title={isStudent ? 'Моите изпити' : teacherOnly ? 'Моите тестове' : 'Изпити и тестове'}
         subtitle={
           isStudent
-            ? 'Изпити, зададени за вашите групи. Можете да продължите започнат опит.'
+            ? 'Изпити, зададени за вас или вашите групи. Можете да продължите започнат опит.'
             : teacherOnly
               ? 'Виждате и управлявате само изпитите, които сте създали вие.'
-              : 'Създаване на изпити от банката с въпроси, случайни варианти, време и правила за оценяване.'
+              : 'Създайте тест с въпроси, време и точки, след което го възложете на конкретни хора.'
         }
         actions={
           canManage && (
-            <Link to="/exams/new">
-              <Button>
-                <Plus className="h-4 w-4" /> Нов изпит
-              </Button>
-            </Link>
+            <>
+              <Link to="/tests/new">
+                <Button variant="outline">
+                  <FileText className="h-4 w-4" /> Създай тест
+                </Button>
+              </Link>
+              <Link to="/exams/new">
+                <Button>
+                  <Plus className="h-4 w-4" /> Нов изпит
+                </Button>
+              </Link>
+            </>
           )
         }
       />
@@ -139,17 +147,18 @@ export default function Exams() {
           <EmptyState
             icon={<FileText className="h-5 w-5" />}
             title="Няма изпити"
-            description={isStudent ? 'Към момента няма зададени изпити за вашите групи.' : 'Създайте първия изпит от банката с въпроси.'}
-            action={canManage && <Link to="/exams/new"><Button>Нов изпит</Button></Link>}
+            description={isStudent ? 'Към момента няма зададени изпити за вас.' : 'Създайте тест и го възложете на конкретни хора.'}
+            action={canManage && <Link to="/tests/new"><Button>Създай тест</Button></Link>}
           />
         ) : (
           <div className="divide-y divide-slate-100">
             {visible.map((exam) => {
               const my = mine(exam)
               const running = my.find((a) => a.status === 'in_progress')
-              const done = my.filter((a) => a.status !== 'in_progress')
+              const pending = my.some((a) => a.status === 'submitted')
+              const done = my.filter((a) => a.status === 'graded')
               const best = done.length ? Math.max(...done.map((a) => a.percent)) : null
-              const roster = users.data.filter((u) => rolesOf(u).includes('student') && u.groupIds.some((g) => exam.groupIds.includes(g)))
+              const roster = examRoster(exam, users.data)
               const itemCount = exam.mode === 'fixed' ? exam.items.length : exam.poolCount
               return (
                 <div key={exam.id} className="group flex flex-col gap-3 px-4 py-4 transition hover:bg-slate-50/50 sm:flex-row sm:items-center">
@@ -172,7 +181,7 @@ export default function Exams() {
                         <Layers className="h-3 w-3" /> {p(itemCount, 'въпрос', 'въпроса')}
                       </span>
                       <span className="flex items-center gap-1">
-                        <Users className="h-3 w-3" /> {p(exam.groupIds.length, 'група', 'групи')} · {roster.length} души
+                        <Users className="h-3 w-3" /> {roster.length} души
                       </span>
                       <span>мин. {exam.passScore}%</span>
                       <span className="text-slate-400">{fmtDateTime(exam.opensAt)}</span>
@@ -186,6 +195,8 @@ export default function Exams() {
                           <Button size="sm" onClick={() => navigate(`/take/${running.id}`)}>
                             <Play className="h-3.5 w-3.5" /> Продължи
                           </Button>
+                        ) : pending ? (
+                          <Badge tone="amber">чака проверка</Badge>
                         ) : best !== null ? (
                           <div className="text-right">
                             <p className={cn('text-[15px] font-semibold', best >= exam.passScore ? 'text-emerald-600' : 'text-rose-600')}>

@@ -542,7 +542,7 @@ export default function Groups() {
         </Field>
         {exams.data.length === 0 && (
           <p className="mt-3 text-[12px] text-slate-500">
-            Няма създадени изпити. Първо създайте изпит от <button className="text-brand-700 underline" onClick={() => { setAssignOpen(false); window.location.assign('/exams/new') }}>„Нов изпит“</button>.
+            Няма създадени изпити. Първо създайте тест от <button className="text-brand-700 underline" onClick={() => { setAssignOpen(false); window.location.assign('/tests/new') }}>„Създай тест“</button>.
           </p>
         )}
       </Modal>

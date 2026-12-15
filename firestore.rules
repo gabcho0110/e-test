@@ -90,7 +90,10 @@ service cloud.firestore {
         ownsExamData(data) ||
         (isProctorOnly() && sameOrg(data)) ||
         (holds('student') && !isTeacherRestricted() && !isProctorOnly() && sameOrg(data) &&
-          data.status != 'draft' && data.groupIds != null && data.groupIds.hasAny(myGroupIds()));
+          data.status != 'draft' && (
+            (data.groupIds != null && data.groupIds.hasAny(myGroupIds())) ||
+            (data.assignedUserIds != null && request.auth.uid in data.assignedUserIds)
+          ));
     }
 
     function examCreateAllowed(data) {
@@ -112,7 +115,10 @@ service cloud.firestore {
 
     function certReadable(data) {
       return isPlatform() || isAdmin() ||
-        (isTeacherRestricted() && sameOrg(data) && examOwner(data.examId) == request.auth.uid) ||
+        (isTeacherRestricted() && sameOrg(data) && (
+          examOwner(data.examId) == request.auth.uid ||
+          (data.manual == true && data.issuedBy == request.auth.uid)
+        )) ||
         (isProctorOnly() && sameOrg(data)) ||
         (sameOrg(data) && data.userId == request.auth.uid);
     }
@@ -121,7 +127,10 @@ service cloud.firestore {
       return isPlatform() ||
         (data.orgId == orgOf() && (
           isAdmin() ||
-          (isTeacherRestricted() && examOwner(data.examId) == request.auth.uid) ||
+          (isTeacherRestricted() && (
+            examOwner(data.examId) == request.auth.uid ||
+            (data.manual == true && data.issuedBy == request.auth.uid)
+          )) ||
           isProctorOnly()
         ));
     }
@@ -232,7 +241,15 @@ service cloud.firestore {
         sameOrg(resource.data) &&
         (isStaff() || resource.data.userId == request.auth.uid || resource.data.userId == '*')
       );
-      allow create: if writeTenant();
+      // Students may create their own confirmation and the staff-wide submission alert.
+      allow create: if signedIn() && (
+        isPlatform() ||
+        (request.resource.data.orgId == orgOf() && (
+          isStaff() ||
+          request.resource.data.userId == request.auth.uid ||
+          (request.resource.data.userId == '*' && request.resource.data.audience == 'staff')
+        ))
+      );
       allow update: if signedIn() && sameOrg(resource.data) && (
         isStaff() ||
         (resource.data.userId == request.auth.uid &&

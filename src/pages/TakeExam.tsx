@@ -17,7 +17,7 @@ import { useAuth } from '../lib/auth'
 import { db } from '../lib/db'
 import { clock, cn } from '../lib/utils'
 import { submitAttempt } from '../lib/attempts'
-import { riskScoreOf, VIOLATION_LABELS } from '../lib/grading'
+import { answerHasContent, riskScoreOf, shuffleWithSeed, VIOLATION_LABELS } from '../lib/grading'
 import { Badge, Button, Modal, Progress, useToast } from '../components/ui'
 import type { Answer, Attempt, Exam, GradingScale, Question, Violation } from '../types'
 import { QUESTION_TYPE_LABELS } from '../types'
@@ -82,10 +82,7 @@ export default function TakeExam() {
   const current = items[index]
   const currentQuestion = current ? questions.find((q) => q.id === current.questionId) : undefined
 
-  const answeredCount = items.filter((i) => {
-    const a = answers[i.questionId]
-    return a && (a.selected.length > 0 || a.text.trim().length > 0)
-  }).length
+  const answeredCount = items.filter((i) => answerHasContent(answers[i.questionId])).length
 
   // ── autosave ──────────────────────────────────────────────────────────────
   const persist = useCallback(
@@ -177,14 +174,21 @@ export default function TakeExam() {
       submittedRef.current = true
       setSubmitting(true)
       const scale = await db.get<GradingScale>('scales', exam.scaleId)
-      const updated = await submitAttempt({ attempt, exam, questions, scale: scale ?? undefined, autoSubmit: auto })
+      const updated = await submitAttempt({
+        attempt,
+        exam,
+        questions,
+        scale: scale ?? undefined,
+        autoSubmit: auto,
+        studentName: session?.displayName,
+      })
       setResult(updated)
       setSubmitting(false)
       setConfirmOpen(false)
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
       toast(auto ? 'Времето изтече — работата е предадена автоматично' : 'Работата е предадена успешно')
     },
-    [attempt, exam, questions, toast],
+    [attempt, exam, questions, toast, session?.displayName],
   )
 
   useEffect(() => {
@@ -247,23 +251,23 @@ export default function TakeExam() {
             <div className="grid grid-cols-3 divide-x divide-slate-100 border-b border-slate-100">
               <div className="px-4 py-4 text-center">
                 <p className="text-[11px] uppercase tracking-wide text-slate-400">Резултат</p>
-                <p className="mt-1 text-xl font-semibold text-slate-900">{result.percent}%</p>
+                <p className="mt-1 text-xl font-semibold text-slate-900">{pending ? '—' : `${result.percent}%`}</p>
               </div>
               <div className="px-4 py-4 text-center">
                 <p className="text-[11px] uppercase tracking-wide text-slate-400">Точки</p>
                 <p className="mt-1 text-xl font-semibold text-slate-900">
-                  {result.totalScore}/{result.maxScore}
+                  {pending ? '—' : `${result.totalScore}/${result.maxScore}`}
                 </p>
               </div>
               <div className="px-4 py-4 text-center">
                 <p className="text-[11px] uppercase tracking-wide text-slate-400">Оценка</p>
-                <p className="mt-1 text-xl font-semibold text-slate-900">{result.grade}</p>
+                <p className="mt-1 text-xl font-semibold text-slate-900">{pending ? '—' : result.grade}</p>
               </div>
             </div>
             <div className="space-y-3 p-5">
               {pending && (
                 <p className="rounded-lg bg-amber-50 px-3 py-2.5 text-[12.5px] text-amber-800">
-                  Изпитът съдържа отворени въпроси. Окончателната оценка ще бъде публикувана след проверка от преподавател.
+                  Работата е предадена и чака проверка от преподавател. Резултатът и оценката ще се покажат в „Моите резултати“ след като бъдат публикувани.
                 </p>
               )}
               {result.violations.length > 0 && (
@@ -414,6 +418,63 @@ export default function TakeExam() {
                   </div>
                 )}
 
+                {currentQuestion.type === 'puzzle' && (() => {
+                  const pairs = currentQuestion.pairs ?? []
+                  const rights = shuffleWithSeed(pairs, `${attempt.id}:${currentQuestion.id}:rights`)
+                  const selected = answered?.selected ?? []
+                  const choose = (leftIndex: number, rightId: string) => {
+                    const next = pairs.map((_, i) => selected[i] ?? '')
+                    next[leftIndex] = rightId
+                    updateAnswer(currentQuestion.id, { selected: next })
+                  }
+                  return (
+                    <div>
+                      <p className="mb-3 text-[12px] text-slate-500">
+                        Свържете всяко определение отляво със съответното значение отдясно.
+                      </p>
+                      <div className="space-y-3">
+                        {pairs.map((pair, leftIndex) => {
+                          const chosen = selected[leftIndex] ?? ''
+                          return (
+                            <div key={pair.id} className="rounded-lg border border-slate-200 bg-slate-50/40 p-3">
+                              <div className="flex items-start gap-2">
+                                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-brand-600 text-[10px] font-bold text-white">
+                                  {leftIndex + 1}
+                                </span>
+                                <p className="text-[13.5px] font-medium leading-snug text-slate-800">{pair.left}</p>
+                              </div>
+                              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                                {rights.map((right, rightIndex) => {
+                                  const active = chosen === right.id
+                                  return (
+                                    <button
+                                      key={right.id}
+                                      type="button"
+                                      onClick={() => choose(leftIndex, right.id)}
+                                      className={cn(
+                                        'flex max-w-full items-start gap-1.5 rounded-lg border px-2.5 py-1.5 text-left text-[12px] transition',
+                                        active
+                                          ? 'border-brand-500 bg-brand-50 text-brand-800 ring-1 ring-brand-500'
+                                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50',
+                                      )}
+                                    >
+                                      <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-slate-100 text-[9px] font-bold text-slate-500">
+                                        {String.fromCharCode(65 + rightIndex)}
+                                      </span>
+                                      <span className="leading-snug">{right.right}</span>
+                                    </button>
+                                  )
+                                })}
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                      {pairs.length === 0 && <p className="text-[12.5px] text-slate-500">Няма зададени двойки за свързване.</p>}
+                    </div>
+                  )
+                })()}
+
                 {currentQuestion.type === 'numeric' && (
                   <div className="max-w-xs">
                     <label className="label">Вашият отговор</label>
@@ -473,7 +534,7 @@ export default function TakeExam() {
             <div className="grid grid-cols-6 gap-1.5">
               {items.map((item, i) => {
                 const a = answers[item.questionId]
-                const isAnswered = a && (a.selected.length > 0 || a.text.trim().length > 0)
+                const isAnswered = answerHasContent(a)
                 return (
                   <button
                     key={item.questionId}

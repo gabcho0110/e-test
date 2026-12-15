@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   Bar,
   CartesianGrid,
@@ -20,6 +20,7 @@ import {
   CalendarClock,
   ClipboardCheck,
   FileText,
+  Play,
   ShieldAlert,
   Users,
   Radio,
@@ -28,17 +29,38 @@ import { useAuth, can } from '../lib/auth'
 import { isStudentView, rolesOf } from '../lib/roles'
 import { isExamVisibleToStudent, examRoster } from '../lib/exams'
 import { useOrgContext } from '../lib/hooks'
+import { startAttempt } from '../lib/attempts'
 import { fmtDate, fmtDateTime, p, pct, relativeTime } from '../lib/utils'
 import { passed, riskLabel, riskTone, scoreAnswer } from '../lib/grading'
-import { Badge, Card, CardHead, EmptyState, Progress, Stat } from '../components/ui'
+import { Badge, Button, Card, CardHead, EmptyState, Progress, Stat, useToast } from '../components/ui'
 import { QUESTION_TYPE_LABELS } from '../types'
 
 const CHART_COLORS = ['#7f00e5', '#0f766e', '#c2410c', '#7c3aed', '#be123c']
 
 export default function Dashboard() {
   const { session, org } = useAuth()
-  const { users, exams, attempts, subjects, groups, maps } = useOrgContext()
+  const navigate = useNavigate()
+  const toast = useToast()
+  const { users, exams, attempts, subjects, groups, maps, questions } = useOrgContext()
   const isStudent = isStudentView(session?.roles ?? [])
+  const hasStudentRole = rolesOf(session).includes('student')
+  const me = users.data.find((u) => u.id === session?.uid)
+
+  // Staff who also hold the student role still see the exams assigned to them.
+  const assignedToMe = useMemo(() => {
+    if (!hasStudentRole || isStudent) return []
+    return exams.data
+      .filter((e) => e.status !== 'draft' && isExamVisibleToStudent(e, me))
+      .sort((a, b) => a.opensAt.localeCompare(b.opensAt))
+  }, [hasStudentRole, isStudent, exams.data, me])
+
+  const startExam = async (examId: string) => {
+    const exam = exams.data.find((e) => e.id === examId)
+    if (!exam) return
+    const res = await startAttempt({ exam, questions: questions.data, userId: session!.uid, orgId: session!.orgId })
+    if (res.error) return toast(res.error, 'error')
+    if (res.attempt) navigate(`/take/${res.attempt.id}`)
+  }
 
   const myAttempts = useMemo(
     () => attempts.data.filter((a) => a.userId === session?.uid),
@@ -179,6 +201,58 @@ export default function Dashboard() {
           hint={isStudent ? 'по всички положени' : `база: ${graded.length} работи`}
         />
       </div>
+
+      {!isStudent && hasStudentRole && assignedToMe.length > 0 && (
+        <Card>
+          <CardHead
+            title="Възложени ми изпити"
+            subtitle="Изпити, зададени за вас в ролята ви на ученик"
+            action={
+              <Link to="/exams" className="text-[12px] font-medium text-brand-600 hover:underline">
+                Всички изпити →
+              </Link>
+            }
+          />
+          <div className="divide-y divide-slate-100">
+            {assignedToMe.map((exam) => {
+              const my = myAttempts.filter((a) => a.examId === exam.id)
+              const running = my.find((a) => a.status === 'in_progress')
+              const pending = my.some((a) => a.status === 'submitted')
+              const done = my.filter((a) => a.status === 'graded')
+              const best = done.length ? Math.max(...done.map((a) => a.percent)) : null
+              return (
+                <div key={exam.id} className="flex flex-col gap-2 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="truncate text-[13.5px] font-medium text-slate-900">{exam.title}</p>
+                    <p className="mt-0.5 text-[11.5px] text-slate-500">
+                      {maps.subjectById.get(exam.subjectId)?.name} · {exam.durationMin} мин · до {fmtDateTime(exam.closesAt)}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {running ? (
+                      <Button size="sm" onClick={() => navigate(`/take/${running.id}`)}>
+                        <Play className="h-3.5 w-3.5" /> Продължи
+                      </Button>
+                    ) : pending ? (
+                      <Badge tone="amber">чака проверка</Badge>
+                    ) : best !== null ? (
+                      <Badge tone={best >= exam.passScore ? 'green' : 'red'}>{best}%</Badge>
+                    ) : exam.status === 'active' ? (
+                      <Button size="sm" onClick={() => startExam(exam.id)}>
+                        <Play className="h-3.5 w-3.5" /> Започни
+                      </Button>
+                    ) : exam.status === 'scheduled' ? (
+                      <Badge tone="blue">очаква {fmtDateTime(exam.opensAt)}</Badge>
+                    ) : (
+                      <Badge tone="slate">приключил</Badge>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </Card>
+      )}
 
       <div className="grid gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-2">

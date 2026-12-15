@@ -5,7 +5,12 @@ import { isTeacherRestricted, rolesOf } from './roles'
 import type { Attempt, Certificate, Exam, Group, GradingScale, Question, Subject, UserProfile } from '../types'
 
 /** Loads a collection filtered by the current tenant, with real-time updates. */
-export function useCollection<T>(col: string, extraWhere: DbQuery['where'] = [], orderBy?: DbQuery['orderBy']) {
+export function useCollection<T>(
+  col: string,
+  extraWhere: DbQuery['where'] = [],
+  orderBy?: DbQuery['orderBy'],
+  enabled = true,
+) {
   const { session } = useAuth()
   const [data, setData] = useState<T[]>([])
   const [loading, setLoading] = useState(true)
@@ -14,6 +19,11 @@ export function useCollection<T>(col: string, extraWhere: DbQuery['where'] = [],
   const key = JSON.stringify([col, orgId, extraWhere, orderBy])
 
   useEffect(() => {
+    if (!enabled) {
+      setData([])
+      setLoading(false)
+      return
+    }
     if (!orgId && col !== 'organizations') {
       setData([])
       setLoading(false)
@@ -27,7 +37,7 @@ export function useCollection<T>(col: string, extraWhere: DbQuery['where'] = [],
     })
     return unsub
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
+  }, [key, enabled])
 
   const reload = useCallback(async () => {
     const where: DbQuery['where'] = orgId && col !== 'organizations' ? [['orgId', '==', orgId], ...extraWhere] : extraWhere
@@ -40,28 +50,67 @@ export function useCollection<T>(col: string, extraWhere: DbQuery['where'] = [],
 /** Everything a page typically needs about the current tenant, loaded once. */
 export function useOrgContext() {
   const { session } = useAuth()
-  const teacherOnly = isTeacherRestricted(rolesOf(session))
+  const roleList = rolesOf(session)
+  const teacherOnly = isTeacherRestricted(roleList)
+  // A person may be both staff and a student — they must still receive the exams assigned to them.
+  const studentAlso = roleList.includes('student')
   const users = useCollection<UserProfile>('users')
   const groups = useCollection<Group>('groups')
   const subjects = useCollection<Subject>('subjects')
   const questions = useCollection<Question>('questions')
-  // A teacher without admin rights is scoped to exams they created.
-  const exams = useCollection<Exam>(
+  const me = users.data.find((u) => u.id === session?.uid)
+  const myGroupIds = me?.groupIds ?? []
+  // A teacher without admin rights is scoped to exams they created, plus exams assigned to them as a student.
+  const ownExams = useCollection<Exam>(
     'exams',
     teacherOnly ? [['createdBy', '==', session!.uid]] : [],
   )
+  const assignedExams = useCollection<Exam>(
+    'exams',
+    teacherOnly && studentAlso ? [['assignedUserIds', 'array-contains', session!.uid]] : [],
+    undefined,
+    teacherOnly && studentAlso,
+  )
+  const groupExams = useCollection<Exam>(
+    'exams',
+    teacherOnly && studentAlso && myGroupIds.length ? [['groupIds', 'array-contains-any', myGroupIds]] : [],
+    undefined,
+    teacherOnly && studentAlso && myGroupIds.length > 0,
+  )
+  const exams = useMemo(() => {
+    if (!teacherOnly) return ownExams
+    const map = new Map<string, Exam>()
+    for (const e of [...ownExams.data, ...assignedExams.data, ...groupExams.data]) map.set(e.id, e)
+    return {
+      ...ownExams,
+      data: [...map.values()],
+      loading: ownExams.loading || assignedExams.loading || groupExams.loading,
+    }
+  }, [teacherOnly, ownExams, assignedExams, groupExams])
   const attemptsRaw = useCollection<Attempt>('attempts')
   const scales = useCollection<GradingScale>('scales')
   const certificatesRaw = useCollection<Certificate>('certificates')
 
   const examIds = useMemo(() => new Set(exams.data.map((e) => e.id)), [exams.data])
   const attempts = useMemo(
-    () => (teacherOnly ? { ...attemptsRaw, data: attemptsRaw.data.filter((a) => examIds.has(a.examId)) } : attemptsRaw),
-    [teacherOnly, attemptsRaw, examIds],
+    () =>
+      teacherOnly
+        ? {
+            ...attemptsRaw,
+            data: attemptsRaw.data.filter((a) => examIds.has(a.examId) || a.userId === session?.uid),
+          }
+        : attemptsRaw,
+    [teacherOnly, attemptsRaw, examIds, session?.uid],
   )
   const certificates = useMemo(
-    () => (teacherOnly ? { ...certificatesRaw, data: certificatesRaw.data.filter((c) => examIds.has(c.examId)) } : certificatesRaw),
-    [teacherOnly, certificatesRaw, examIds],
+    () =>
+      teacherOnly
+        ? {
+            ...certificatesRaw,
+            data: certificatesRaw.data.filter((c) => examIds.has(c.examId) || c.userId === session?.uid),
+          }
+        : certificatesRaw,
+    [teacherOnly, certificatesRaw, examIds, session?.uid],
   )
 
   const maps = useMemo(

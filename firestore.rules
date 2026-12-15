@@ -89,11 +89,11 @@ service cloud.firestore {
       return isPlatform() || isAdmin() ||
         ownsExamData(data) ||
         (isProctorOnly() && sameOrg(data)) ||
-        (holds('student') && !isTeacherRestricted() && !isProctorOnly() && sameOrg(data) &&
-          data.status != 'draft' && (
-            (data.groupIds != null && data.groupIds.hasAny(myGroupIds())) ||
-            (data.assignedUserIds != null && request.auth.uid in data.assignedUserIds)
-          ));
+        // Any holder of the student role (even if also staff) may read an exam assigned to them.
+        (holds('student') && sameOrg(data) && data.status != 'draft' && (
+          (data.groupIds != null && data.groupIds.hasAny(myGroupIds())) ||
+          (data.assignedUserIds != null && request.auth.uid in data.assignedUserIds)
+        ));
     }
 
     function examCreateAllowed(data) {

@@ -16,7 +16,7 @@ import {
   CheckCircle2,
 } from 'lucide-react'
 import { useAuth, can } from '../lib/auth'
-import { isStudentView, isTeacherRestricted } from '../lib/roles'
+import { hasRole, isStudentView, isTeacherRestricted, ownsExam } from '../lib/roles'
 import { examRoster, isExamVisibleToStudent } from '../lib/exams'
 import { useOrgContext } from '../lib/hooks'
 import { db } from '../lib/db'
@@ -44,6 +44,10 @@ export default function Exams() {
   const isStudent = isStudentView(session?.roles ?? [])
   const teacherOnly = isTeacherRestricted(session?.roles ?? [])
   const canManage = can(session?.roles, 'author')
+  // Staff members who also hold the student role may still be given exams to take.
+  const studentAlso = hasRole(session, 'student')
+  const me = users.data.find((u) => u.id === session?.uid)
+  const assignedToMe = (exam: Exam) => studentAlso && exam.status !== 'draft' && isExamVisibleToStudent(exam, me)
 
   const mine = (exam: Exam) => attempts.data.filter((a) => a.examId === exam.id && a.userId === session?.uid)
 
@@ -95,7 +99,9 @@ export default function Exams() {
           isStudent
             ? 'Изпити, зададени за вас или вашите групи. Можете да продължите започнат опит.'
             : teacherOnly
-              ? 'Виждате и управлявате само изпитите, които сте създали вие.'
+              ? studentAlso
+                ? 'Управлявате изпитите, които сте създали, и виждате възложените ви като ученик.'
+                : 'Виждате и управлявате само изпитите, които сте създали вие.'
               : 'Създайте тест с въпроси, време и точки, след което го възложете на конкретни хора.'
         }
         actions={
@@ -160,6 +166,8 @@ export default function Exams() {
               const best = done.length ? Math.max(...done.map((a) => a.percent)) : null
               const roster = examRoster(exam, users.data)
               const itemCount = exam.mode === 'fixed' ? exam.items.length : exam.poolCount
+              const assigned = !isStudent && assignedToMe(exam)
+              const editable = !isStudent && ownsExam(exam, session)
               return (
                 <div key={exam.id} className="group flex flex-col gap-3 px-4 py-4 transition hover:bg-slate-50/50 sm:flex-row sm:items-center">
                   <div className="min-w-0 flex-1">
@@ -188,8 +196,8 @@ export default function Exams() {
                     </div>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-2">
-                    {isStudent ? (
+                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                    {(isStudent || assigned) && (
                       <>
                         {running ? (
                           <Button size="sm" onClick={() => navigate(`/take/${running.id}`)}>
@@ -221,7 +229,8 @@ export default function Exams() {
                           </Link>
                         )}
                       </>
-                    ) : (
+                    )}
+                    {!isStudent && editable && (
                       <>
                         {exam.status === 'draft' && (
                           <Button size="sm" variant="outline" onClick={() => setStatus(exam, 'active')}>

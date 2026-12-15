@@ -24,7 +24,7 @@ import {
 import { fs } from '../firebase'
 
 export type Mode = 'firebase' | 'demo'
-export type WhereOp = '==' | '!=' | '<' | '<=' | '>' | '>=' | 'array-contains' | 'in'
+export type WhereOp = '==' | '!=' | '<' | '<=' | '>' | '>=' | 'array-contains' | 'array-contains-any' | 'in'
 
 export interface DbQuery {
   where?: [string, WhereOp, unknown][]
@@ -82,6 +82,8 @@ function match(row: Record<string, unknown>, [field, op, value]: [string, WhereO
       return (v as number) >= (value as number)
     case 'array-contains':
       return Array.isArray(v) && v.includes(value)
+    case 'array-contains-any':
+      return Array.isArray(v) && Array.isArray(value) && value.some((x) => v.includes(x))
     case 'in':
       return Array.isArray(value) && (value as unknown[]).includes(v)
     default:

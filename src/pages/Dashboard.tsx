@@ -27,7 +27,7 @@ import {
 } from 'lucide-react'
 import { useAuth, can } from '../lib/auth'
 import { isStudentView, rolesOf } from '../lib/roles'
-import { isExamVisibleToStudent, examRoster } from '../lib/exams'
+import { isExamVisibleToStudent, examRoster, examPhase } from '../lib/exams'
 import { useOrgContext } from '../lib/hooks'
 import { startAttempt } from '../lib/attempts'
 import { fmtDate, fmtDateTime, p, pct, relativeTime } from '../lib/utils'
@@ -50,7 +50,7 @@ export default function Dashboard() {
   const assignedToMe = useMemo(() => {
     if (!hasStudentRole || isStudent) return []
     return exams.data
-      .filter((e) => e.status !== 'draft' && isExamVisibleToStudent(e, me))
+      .filter((e) => examPhase(e) !== 'draft' && isExamVisibleToStudent(e, me))
       .sort((a, b) => a.opensAt.localeCompare(b.opensAt))
   }, [hasStudentRole, isStudent, exams.data, me])
 
@@ -73,12 +73,12 @@ export default function Dashboard() {
   const visibleExams = useMemo(() => {
     if (!isStudent) return exams.data
     const me = users.data.find((u) => u.id === session?.uid)
-    return exams.data.filter((e) => e.status !== 'draft' && isExamVisibleToStudent(e, me))
+    return exams.data.filter((e) => examPhase(e) !== 'draft' && isExamVisibleToStudent(e, me))
   }, [exams.data, isStudent, session?.uid, users.data])
 
-  const activeExams = visibleExams.filter((e) => e.status === 'active')
+  const activeExams = visibleExams.filter((e) => examPhase(e) === 'active')
   const upcoming = visibleExams
-    .filter((e) => e.status === 'scheduled')
+    .filter((e) => examPhase(e) === 'scheduled')
     .sort((a, b) => a.opensAt.localeCompare(b.opensAt))
     .slice(0, 4)
 
@@ -184,7 +184,7 @@ export default function Dashboard() {
           value={activeExams.length}
           icon={<Radio className="h-4 w-4" />}
           tone="green"
-          hint={p(visibleExams.filter((e) => e.status === 'scheduled').length, 'предстоящ', 'предстоящи')}
+          hint={p(visibleExams.filter((e) => examPhase(e) === 'scheduled').length, 'предстоящ', 'предстоящи')}
         />
         <Stat
           label={isStudent ? 'Среден успех' : 'Подадени работи'}
@@ -220,6 +220,7 @@ export default function Dashboard() {
               const pending = my.some((a) => a.status === 'submitted')
               const done = my.filter((a) => a.status === 'graded')
               const best = done.length ? Math.max(...done.map((a) => a.percent)) : null
+              const phase = examPhase(exam)
               return (
                 <div key={exam.id} className="flex flex-col gap-2 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0">
@@ -237,11 +238,11 @@ export default function Dashboard() {
                       <Badge tone="amber">чака проверка</Badge>
                     ) : best !== null ? (
                       <Badge tone={best >= exam.passScore ? 'green' : 'red'}>{best}%</Badge>
-                    ) : exam.status === 'active' ? (
+                    ) : phase === 'active' ? (
                       <Button size="sm" onClick={() => startExam(exam.id)}>
                         <Play className="h-3.5 w-3.5" /> Започни
                       </Button>
-                    ) : exam.status === 'scheduled' ? (
+                    ) : phase === 'scheduled' ? (
                       <Badge tone="blue">очаква {fmtDateTime(exam.opensAt)}</Badge>
                     ) : (
                       <Badge tone="slate">приключил</Badge>

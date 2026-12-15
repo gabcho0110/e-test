@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import { useAuth, can } from '../lib/auth'
 import { hasRole, isStudentView, isTeacherRestricted, ownsExam } from '../lib/roles'
-import { examRoster, isExamVisibleToStudent } from '../lib/exams'
+import { examPhase, examRoster, isExamVisibleToStudent, statusForWindow } from '../lib/exams'
 import { useOrgContext } from '../lib/hooks'
 import { db } from '../lib/db'
 import { fmtDateTime, p, pct } from '../lib/utils'
@@ -55,9 +55,9 @@ export default function Exams() {
     let list = exams.data
     if (isStudent) {
       const me = users.data.find((u) => u.id === session?.uid)
-      list = list.filter((e) => e.status !== 'draft' && isExamVisibleToStudent(e, me))
+      list = list.filter((e) => examPhase(e) !== 'draft' && isExamVisibleToStudent(e, me))
     }
-    if (tab !== 'all') list = list.filter((e) => e.status === tab)
+    if (tab !== 'all') list = list.filter((e) => examPhase(e) === tab)
     if (q.trim()) list = list.filter((e) => e.title.toLowerCase().includes(q.toLowerCase()))
     return [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   }, [exams.data, tab, q, isStudent, users.data, session?.uid])
@@ -69,6 +69,15 @@ export default function Exams() {
   }
 
   const setStatus = async (exam: Exam, status: Exam['status']) => {
+    if (status === 'active') {
+      const next = statusForWindow(exam.opensAt, exam.closesAt)
+      if (next === 'closed') {
+        return toast('Изпитът е с изтекла крайна дата. Редактирайте датите, за да го отворите.', 'error')
+      }
+      await db.update('exams', exam.id, { status: next })
+      toast(`Изпитът е маркиран като „${STATUS[next].label}“`)
+      return
+    }
     await db.update('exams', exam.id, { status })
     toast(`Изпитът е маркиран като „${STATUS[status].label}“`)
   }
@@ -85,8 +94,8 @@ export default function Exams() {
     toast('Изпитът е копиран като чернова')
   }
 
-  const activeCount = exams.data.filter((e) => e.status === 'active').length
-  const upcomingCount = exams.data.filter((e) => e.status === 'scheduled').length
+  const activeCount = exams.data.filter((e) => examPhase(e) === 'active').length
+  const upcomingCount = exams.data.filter((e) => examPhase(e) === 'scheduled').length
   const submitted = attempts.data.filter((a) => a.status !== 'in_progress')
   const avg = submitted.length ? submitted.reduce((s, a) => s + a.percent, 0) / submitted.length : 0
 
@@ -135,10 +144,10 @@ export default function Exams() {
         <Tabs
           tabs={[
             { id: 'all', label: 'Всички', count: exams.data.length },
-            { id: 'active', label: 'Активни', count: exams.data.filter((e) => e.status === 'active').length },
-            { id: 'scheduled', label: 'Планирани', count: exams.data.filter((e) => e.status === 'scheduled').length },
-            { id: 'draft', label: 'Чернови', count: exams.data.filter((e) => e.status === 'draft').length },
-            { id: 'closed', label: 'Приключили', count: exams.data.filter((e) => e.status === 'closed').length },
+            { id: 'active', label: 'Активни', count: activeCount },
+            { id: 'scheduled', label: 'Планирани', count: upcomingCount },
+            { id: 'draft', label: 'Чернови', count: exams.data.filter((e) => examPhase(e) === 'draft').length },
+            { id: 'closed', label: 'Приключили', count: exams.data.filter((e) => examPhase(e) === 'closed').length },
           ]}
           value={tab}
           onChange={setTab}
@@ -166,6 +175,7 @@ export default function Exams() {
               const best = done.length ? Math.max(...done.map((a) => a.percent)) : null
               const roster = examRoster(exam, users.data)
               const itemCount = exam.mode === 'fixed' ? exam.items.length : exam.poolCount
+              const phase = examPhase(exam)
               const assigned = !isStudent && assignedToMe(exam)
               const editable = !isStudent && ownsExam(exam, session)
               return (
@@ -173,8 +183,8 @@ export default function Exams() {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="text-[14px] font-semibold text-slate-900">{exam.title}</h3>
-                      <Badge tone={STATUS[exam.status].tone} dot>
-                        {STATUS[exam.status].label}
+                      <Badge tone={STATUS[phase].tone} dot>
+                        {STATUS[phase].label}
                       </Badge>
                       {exam.variants > 1 && <Badge tone="slate">{p(exam.variants, 'вариант', 'варианта')}</Badge>}
                       {exam.mode === 'pool' && <Badge tone="violet">случаен избор</Badge>}
@@ -212,11 +222,11 @@ export default function Exams() {
                             </p>
                             <p className="text-[10.5px] text-slate-400">{done.length}/{exam.maxAttempts} опита</p>
                           </div>
-                        ) : exam.status === 'active' ? (
+                        ) : phase === 'active' ? (
                           <Button size="sm" onClick={() => start(exam)}>
                             <Play className="h-3.5 w-3.5" /> Започни
                           </Button>
-                        ) : exam.status === 'scheduled' ? (
+                        ) : phase === 'scheduled' ? (
                           <Badge tone="blue">очаква {fmtDateTime(exam.opensAt)}</Badge>
                         ) : (
                           <Badge tone="slate">приключил</Badge>
@@ -232,17 +242,17 @@ export default function Exams() {
                     )}
                     {!isStudent && editable && (
                       <>
-                        {exam.status === 'draft' && (
+                        {phase === 'draft' && (
                           <Button size="sm" variant="outline" onClick={() => setStatus(exam, 'active')}>
                             Публикувай
                           </Button>
                         )}
-                        {exam.status === 'active' && (
+                        {phase === 'active' && (
                           <Button size="sm" variant="outline" onClick={() => setStatus(exam, 'closed')}>
                             Приключи
                           </Button>
                         )}
-                        {exam.status === 'closed' && (
+                        {phase === 'closed' && (
                           <Button size="sm" variant="ghost" onClick={() => setStatus(exam, 'active')}>
                             <RotateCcw className="h-3.5 w-3.5" /> Отвори
                           </Button>

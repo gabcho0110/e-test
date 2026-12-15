@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import { ownsExam } from '../lib/roles'
+import { statusForWindow } from '../lib/exams'
 import { useOrgContext } from '../lib/hooks'
 import { db, newId } from '../lib/db'
 import { buildVariantItems } from '../lib/grading'
@@ -164,7 +165,10 @@ export default function ExamEditor() {
     try {
       const payload: Exam = {
         ...draft,
-        status: status ?? draft.status,
+        status:
+          status === 'active'
+            ? statusForWindow(draft.opensAt, draft.closesAt)
+            : status ?? draft.status,
         createdBy: draft.createdBy || session!.uid,
         items: draft.items.map((i, idx) => ({ ...i, order: idx })),
       }

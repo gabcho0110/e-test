@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { CalendarDays, ChevronLeft, ChevronRight, Clock, Plus, Users } from 'lucide-react'
 import { useAuth, can } from '../lib/auth'
 import { isStudentView } from '../lib/roles'
-import { isExamVisibleToStudent } from '../lib/exams'
+import { examPhase, isExamVisibleToStudent } from '../lib/exams'
 import { useOrgContext } from '../lib/hooks'
 import { fmtDateTime } from '../lib/utils'
 import { Badge, Button, Card, CardHead, EmptyState, PageHeader, Tabs } from '../components/ui'
@@ -24,7 +24,7 @@ export default function Schedule() {
   const visible = useMemo(() => {
     if (!isStudentView(session?.roles ?? [])) return exams.data
     const me = users.data.find((u) => u.id === session?.uid)
-    return exams.data.filter((e) => e.status !== 'draft' && isExamVisibleToStudent(e, me))
+    return exams.data.filter((e) => examPhase(e) !== 'draft' && isExamVisibleToStudent(e, me))
   }, [exams.data, session, users.data])
 
   const days = useMemo(() => {
@@ -46,12 +46,14 @@ export default function Schedule() {
     })
 
   const upcoming = [...visible]
-    .filter((e) => new Date(e.opensAt) >= new Date() && e.status !== 'closed')
+    .filter((e) => examPhase(e) === 'scheduled')
     .sort((a, b) => a.opensAt.localeCompare(b.opensAt))
     .slice(0, 8)
 
-  const tone = (e: Exam) =>
-    e.status === 'active' ? 'bg-emerald-100 text-emerald-800' : e.status === 'scheduled' ? 'bg-brand-100 text-brand-800' : 'bg-slate-100 text-slate-600'
+  const tone = (e: Exam) => {
+    const phase = examPhase(e)
+    return phase === 'active' ? 'bg-emerald-100 text-emerald-800' : phase === 'scheduled' ? 'bg-brand-100 text-brand-800' : 'bg-slate-100 text-slate-600'
+  }
 
   return (
     <div>
@@ -180,7 +182,7 @@ export default function Schedule() {
                       {e.groupIds.map((g) => groups.data.find((x) => x.id === g)?.name).filter(Boolean).join(', ')}
                     </p>
                   </div>
-                  <Badge tone={e.status === 'active' ? 'green' : e.status === 'scheduled' ? 'blue' : 'slate'} dot>
+                  <Badge tone={examPhase(e) === 'active' ? 'green' : examPhase(e) === 'scheduled' ? 'blue' : 'slate'} dot>
                     {fmtDateTime(e.opensAt)}
                   </Badge>
                 </div>

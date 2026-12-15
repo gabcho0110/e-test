@@ -6,7 +6,7 @@ import { db } from '../lib/db'
 import { clock, fmtDateTime, fmtTime, relativeTime } from '../lib/utils'
 import { answerHasContent, riskLabel, riskTone, VIOLATION_LABELS } from '../lib/grading'
 import { submitAttempt } from '../lib/attempts'
-import { examRoster } from '../lib/exams'
+import { examPhase, examRoster } from '../lib/exams'
 import { Badge, Button, Card, CardHead, ConfirmDialog, EmptyState, IconButton, Modal, PageHeader, Progress, Stat, useToast } from '../components/ui'
 import type { Attempt, Exam } from '../types'
 import { cn } from '../lib/utils'
@@ -20,7 +20,9 @@ export default function Live() {
   const [deleting, setDeleting] = useState<Exam | null>(null)
   const canDelete = can(session?.roles, 'author')
 
-  const active = exams.data.filter((e) => e.status === 'active')
+  const active = exams.data.filter(
+    (e) => examPhase(e) === 'active' || attempts.data.some((a) => a.examId === e.id && a.status === 'in_progress'),
+  )
 
   const rows = useMemo(
     () =>

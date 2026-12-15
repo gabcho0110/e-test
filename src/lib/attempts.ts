@@ -17,10 +17,12 @@ export async function startAttempt(opts: {
 }): Promise<StartResult> {
   const { exam, questions, userId, orgId } = opts
   const now = new Date()
-  if (exam.status === 'scheduled' && new Date(exam.opensAt) > now)
-    return { error: `Изпитът се отваря на ${new Date(exam.opensAt).toLocaleString('bg-BG')}.` }
   if (exam.status === 'draft') return { error: 'Изпитът все още не е публикуван.' }
-  if (exam.status === 'closed' || new Date(exam.closesAt) < now) return { error: 'Изпитът е приключил.' }
+  if (exam.status === 'closed') return { error: 'Изпитът е приключил.' }
+  // The exam is startable only inside its opensAt → closesAt window.
+  if (new Date(exam.opensAt) > now)
+    return { error: `Изпитът се отваря на ${new Date(exam.opensAt).toLocaleString('bg-BG')}.` }
+  if (new Date(exam.closesAt) < now) return { error: 'Изпитът е приключил.' }
 
   const mine = await db.list<Attempt>('attempts', { where: [['examId', '==', exam.id], ['userId', '==', userId]] })
   const running = mine.find((a) => a.status === 'in_progress')

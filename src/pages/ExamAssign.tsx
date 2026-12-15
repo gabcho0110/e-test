@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, CalendarClock, CheckCircle2, FileText, Plus, Save, Send, Users } from 'lucide-react'
 import { useAuth, can } from '../lib/auth'
 import { rolesOf } from '../lib/roles'
-import { examRoster } from '../lib/exams'
+import { examRoster, statusForWindow } from '../lib/exams'
 import { useOrgContext } from '../lib/hooks'
 import { db, newId } from '../lib/db'
 import { fmtDateTime, fromLocalInput, p, toLocalInput } from '../lib/utils'
@@ -80,14 +80,17 @@ export default function ExamAssign() {
     const openIso = opensAt ? fromLocalInput(opensAt) : new Date().toISOString()
     const closeIso = closesAt ? fromLocalInput(closesAt) : new Date(Date.now() + 7 * 86400000).toISOString()
     if (new Date(closeIso) <= new Date(openIso)) return toast('Крайната дата трябва да е след началната.', 'error')
+    if (publish && new Date(closeIso) <= new Date())
+      return toast('Крайната дата вече е изтекла — изберете бъдеща дата, за да публикувате изпита.', 'error')
 
     setSaving(true)
     try {
+      // While published, the stored status always matches the active date window.
       const status: Exam['status'] = publish
-        ? new Date(openIso) > new Date()
-          ? 'scheduled'
-          : 'active'
-        : exam.status
+        ? statusForWindow(openIso, closeIso)
+        : exam.status === 'draft' || exam.status === 'closed'
+          ? exam.status
+          : statusForWindow(openIso, closeIso)
       const patch = {
         assignedUserIds: selectedUsers,
         groupIds: selectedGroups,
@@ -332,6 +335,10 @@ export default function ExamAssign() {
                 <Input type="number" min={0} max={100} value={passScore} onChange={(e) => setPassScore(Number(e.target.value) || 0)} />
               </Field>
             </div>
+            <p className="px-4 pb-4 text-[11px] leading-relaxed text-slate-500">
+              Изпитът може да бъде започнат само в този период — преди началната дата се показва като „Планиран“, а
+              след крайната дата като „Приключил“. Самият тест не се изтрива.
+            </p>
           </Card>
         </div>
 

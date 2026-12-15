@@ -1,12 +1,15 @@
 import { useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   Bot,
   Brain,
   Check,
+  FileText,
   FileUp,
+  ListPlus,
   Loader2,
   MessageSquare,
+  Plus,
   Send,
   Sparkles,
   Target,
@@ -17,6 +20,8 @@ import { useAuth } from '../lib/auth'
 import { rolesOf } from '../lib/roles'
 import { useOrgContext } from '../lib/hooks'
 import { db, newId } from '../lib/db'
+import { extractTextFromFile, MATERIAL_ACCEPT } from '../lib/extract'
+import { saveAiTestHandoff } from '../lib/aiTest'
 import { analyzeKnowledge, assistantReply, generateQuestions, gradeOpenAnswer, type DraftQuestion } from '../lib/ai'
 import { QUESTION_TYPE_LABELS, type Question, type QuestionType } from '../types'
 import { Badge, Button, Card, CardHead, Checkbox, EmptyState, Field, Input, PageHeader, Progress, Select, Tabs, Textarea, useToast } from '../components/ui'
@@ -62,8 +67,11 @@ export default function AiTools() {
 
 // ── generator ───────────────────────────────────────────────────────────────
 
+type EditableDraft = DraftQuestion & { key: string; points: number }
+
 function Generator() {
   const { session } = useAuth()
+  const navigate = useNavigate()
   const toast = useToast()
   const { subjects, questions } = useOrgContext()
   const [topic, setTopic] = useState('')
@@ -72,16 +80,56 @@ function Generator() {
   const [types, setTypes] = useState<QuestionType[]>(['single', 'open'])
   const [difficulty, setDifficulty] = useState<1 | 2 | 3 | 4 | 5>(3)
   const [subjectId, setSubjectId] = useState('')
-  const [drafts, setDrafts] = useState<DraftQuestion[]>([])
+  const [drafts, setDrafts] = useState<EditableDraft[]>([])
   const [busy, setBusy] = useState(false)
+  const [extracting, setExtracting] = useState(false)
+  const [fileInfo, setFileInfo] = useState<{ name: string; chars: number; pages?: number; truncated?: boolean } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+
+  const updateDraft = (key: string, patch: Partial<EditableDraft>) =>
+    setDrafts((prev) => prev.map((d) => (d.key === key ? { ...d, ...patch } : d)))
+
+  const setOptionText = (d: EditableDraft, idx: number, text: string) =>
+    updateDraft(d.key, { options: d.options.map((o, i) => (i === idx ? { ...o, text } : o)) })
+
+  const toggleCorrect = (d: EditableDraft, idx: number) => {
+    if (d.type === 'multiple') {
+      updateDraft(d.key, { options: d.options.map((o, i) => (i === idx ? { ...o, correct: !o.correct } : o)) })
+    } else {
+      updateDraft(d.key, { options: d.options.map((o, i) => ({ ...o, correct: i === idx })) })
+    }
+  }
+
+  const addOption = (d: EditableDraft) => updateDraft(d.key, { options: [...d.options, { text: '', correct: false }] })
+
+  const removeOption = (d: EditableDraft, idx: number) =>
+    updateDraft(d.key, { options: d.options.filter((_, i) => i !== idx) })
+
+  const loadFile = async (f: File | null | undefined) => {
+    if (!f) return
+    setExtracting(true)
+    try {
+      const res = await extractTextFromFile(f)
+      setSource(res.text)
+      setFileInfo({ name: res.fileName, chars: res.text.length, pages: res.pages, truncated: res.truncated })
+      toast(
+        `Извлечен текст от ${res.fileName}${res.pages ? ` (${res.pages} стр.)` : ''} — ${res.text.length.toLocaleString('bg-BG')} знака`,
+        'info',
+      )
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Файлът не можа да бъде прочетен', 'error')
+    } finally {
+      setExtracting(false)
+      if (fileRef.current) fileRef.current.value = ''
+    }
+  }
 
   const generate = async () => {
     if (!topic.trim() && !source.trim()) return toast('Въведете тема или учебен материал', 'error')
     setBusy(true)
     try {
       const res = await generateQuestions({ topic: topic || 'тема', sourceText: source, count, types, difficulty })
-      setDrafts(res)
+      setDrafts(res.map((d) => ({ ...d, key: newId('d'), points: d.type === 'open' ? 8 : 3 })))
       toast(`Генерирани ${res.length} чернови въпроса`, 'info')
     } finally {
       setBusy(false)
@@ -91,16 +139,18 @@ function Generator() {
   const save = async () => {
     const target = subjectId || subjects.data[0]?.id
     if (!target) return toast('Няма предмет', 'error')
-    const rows: Question[] = drafts.map((d) => ({
+    const valid = drafts.filter((d) => d.text.trim())
+    if (!valid.length) return toast('Няма въпроси за запис', 'error')
+    const rows: Question[] = valid.map((d) => ({
       id: newId('q'),
       orgId: session!.orgId,
       subjectId: target,
       type: d.type,
-      text: d.text,
+      text: d.text.trim(),
       media: [],
-      options: d.options.map((o) => ({ id: newId('opt'), text: o.text, correct: o.correct })),
+      options: d.options.filter((o) => o.text.trim()).map((o) => ({ id: newId('opt'), text: o.text.trim(), correct: o.correct })),
       acceptedKeywords: [],
-      points: d.type === 'open' ? 8 : 3,
+      points: Number(d.points) || 1,
       difficulty,
       tags: d.tags,
       explanation: d.explanation,
@@ -110,8 +160,25 @@ function Generator() {
       usageCount: 0,
     }))
     await db.bulkCreate('questions', rows)
-    toast(`Добавени ${rows.length} въпроса в банката`)
+    toast(`Добавени ${rows.length} въпроса`)
     setDrafts([])
+  }
+
+  const createTest = () => {
+    const valid = drafts.filter((d) => d.text.trim())
+    if (!valid.length) return toast('Няма въпроси за тест', 'error')
+    saveAiTestHandoff({
+      title: topic.trim() ? topic.trim() : 'Тест от AI',
+      subjectId: subjectId || subjects.data[0]?.id || '',
+      questions: valid.map((d) => ({
+        type: d.type,
+        text: d.text.trim(),
+        points: Number(d.points) || 1,
+        options: d.options.filter((o) => o.text.trim()).map((o) => ({ text: o.text.trim(), correct: o.correct })),
+        explanation: d.explanation,
+      })),
+    })
+    navigate('/tests/new?from=ai')
   }
 
   return (
@@ -122,28 +189,50 @@ function Generator() {
           <Field label="Тема / предмет">
             <Input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="Например: нормализация на бази данни" />
           </Field>
-          <Field label="Учебен материал" hint="Поставете текст от учебник, конспект или лекция.">
+          <Field label="Учебен материал" hint="Поставете текст или качете документ — Word (.docx), PDF, .txt или .md.">
             <Textarea
               value={source}
               onChange={(e) => setSource(e.target.value)}
               className="min-h-[140px] text-[12px]"
-              placeholder="Поставете текста тук…"
+              placeholder="Поставете текста тук или качете файл…"
             />
           </Field>
-          <div className="flex gap-2">
-            <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()}>
-              <FileUp className="h-3.5 w-3.5" /> Качи .txt / .md
-            </Button>
-            <input
-              ref={fileRef}
-              type="file"
-              accept=".txt,.md,text/plain"
-              className="hidden"
-              onChange={async (e) => {
-                const f = e.target.files?.[0]
-                if (f) setSource(await f.text())
-              }}
-            />
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()} loading={extracting}>
+                {!extracting && <FileUp className="h-3.5 w-3.5" />} Качи документ
+              </Button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept={MATERIAL_ACCEPT}
+                className="hidden"
+                onChange={(e) => loadFile(e.target.files?.[0])}
+              />
+              {extracting && (
+                <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+                  <Loader2 className="h-3 w-3 animate-spin" /> Извличане на текста…
+                </span>
+              )}
+              {!extracting && fileInfo && (
+                <span className="inline-flex max-w-full items-center gap-1.5 rounded-md bg-brand-50 px-2 py-1 text-[11px] font-medium text-brand-700 ring-1 ring-brand-200">
+                  <FileText className="h-3 w-3 shrink-0" />
+                  <span className="truncate">{fileInfo.name}</span>
+                  <span className="shrink-0 font-normal text-brand-600">
+                    · {fileInfo.pages ? `${fileInfo.pages} стр. · ` : ''}
+                    {fileInfo.chars.toLocaleString('bg-BG')} знака
+                  </span>
+                </span>
+              )}
+            </div>
+            <p className="mt-1.5 text-[10.5px] text-slate-400">
+              Поддържат се Word (.docx), PDF (.pdf), .txt и .md — до 25 MB. Текстът се извлича локално в браузъра.
+            </p>
+            {fileInfo?.truncated && (
+              <p className="mt-1 text-[10.5px] text-amber-600">
+                Документът е много дълъг — използва се само първата част (до 120 000 знака).
+              </p>
+            )}
           </div>
           <div className="grid grid-cols-2 gap-2">
             <Field label="Брой въпроси">
@@ -193,12 +282,17 @@ function Generator() {
       <Card>
         <CardHead
           title="Чернови въпроси"
-          subtitle={`${drafts.length} генерирани · прегледайте преди запис`}
+          subtitle={`${drafts.length} генерирани · редактирайте преди запис`}
           action={
             drafts.length > 0 && (
-              <Button size="sm" onClick={save}>
-                <Check className="h-3.5 w-3.5" /> Запази в банката
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" onClick={save}>
+                  <Check className="h-3.5 w-3.5" /> Запази въпросите
+                </Button>
+                <Button size="sm" onClick={createTest}>
+                  <ListPlus className="h-3.5 w-3.5" /> Създай тест с тези въпроси
+                </Button>
+              </div>
             )
           }
         />
@@ -206,42 +300,85 @@ function Generator() {
           <EmptyState
             icon={<Sparkles className="h-5 w-5" />}
             title="Няма генерирани въпроси"
-            description="Въведете тема или материал и натиснете „Генерирай въпроси“."
+            description="Въведете тема или качете материал и натиснете „Генерирай въпроси“."
           />
         ) : (
           <div className="divide-y divide-slate-100">
             {drafts.map((d, i) => (
-              <div key={i} className="group p-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Badge tone={d.type === 'open' ? 'violet' : 'slate'}>{QUESTION_TYPE_LABELS[d.type]}</Badge>
-                    <span className="text-[10.5px] text-slate-400">#{i + 1}</span>
+              <div key={d.key} className="group p-4">
+                <div className="mb-2 flex flex-wrap items-center gap-2">
+                  <Badge tone={d.type === 'open' ? 'violet' : 'slate'}>{QUESTION_TYPE_LABELS[d.type]}</Badge>
+                  <span className="text-[10.5px] text-slate-400">#{i + 1}</span>
+                  <div className="ml-auto flex items-center gap-1.5">
+                    <span className="text-[11px] text-slate-500">Точки</span>
+                    <Input
+                      type="number"
+                      min={0.5}
+                      step={0.5}
+                      value={d.points}
+                      onChange={(e) => updateDraft(d.key, { points: Number(e.target.value) })}
+                      className="h-8 w-16 text-[12px]"
+                    />
+                    <button
+                      onClick={() => setDrafts(drafts.filter((x) => x.key !== d.key))}
+                      title="Изтрий въпроса"
+                      className="rounded p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                   </div>
-                  <button
-                    onClick={() => setDrafts(drafts.filter((_, idx) => idx !== i))}
-                    className="rounded p-1 text-slate-400 opacity-0 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
                 </div>
-                <p className="mt-1.5 text-[13px] leading-snug text-slate-800">{d.text}</p>
-                {d.options.length > 0 && (
-                  <div className="mt-1.5 grid gap-1 sm:grid-cols-2">
+                <Textarea
+                  value={d.text}
+                  onChange={(e) => updateDraft(d.key, { text: e.target.value })}
+                  className="min-h-[60px] text-[12.5px]"
+                  placeholder="Текст на въпроса…"
+                />
+                {(d.type === 'single' || d.type === 'multiple' || d.type === 'truefalse') && (
+                  <div className="mt-2 space-y-1.5">
                     {d.options.map((o, k) => (
-                      <span
-                        key={k}
-                        className={cn(
-                          'rounded px-2 py-1 text-[11.5px]',
-                          o.correct ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200' : 'bg-slate-50 text-slate-600',
+                      <div key={k} className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => toggleCorrect(d, k)}
+                          title="Маркирай като верен"
+                          className={cn(
+                            'grid h-7 w-7 shrink-0 place-items-center border text-[10.5px] font-bold transition',
+                            d.type === 'multiple' ? 'rounded-md' : 'rounded-full',
+                            o.correct
+                              ? 'border-emerald-500 bg-emerald-500 text-white'
+                              : 'border-slate-300 bg-white text-slate-400 hover:border-slate-400',
+                          )}
+                        >
+                          {o.correct ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : String.fromCharCode(65 + k)}
+                        </button>
+                        <Input
+                          value={o.text}
+                          disabled={d.type === 'truefalse'}
+                          onChange={(e) => setOptionText(d, k, e.target.value)}
+                          placeholder={`Отговор ${String.fromCharCode(65 + k)}`}
+                          className="h-8 text-[12px]"
+                        />
+                        {d.type !== 'truefalse' && d.options.length > 2 && (
+                          <button
+                            type="button"
+                            onClick={() => removeOption(d, k)}
+                            title="Изтрий отговора"
+                            className="rounded p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
                         )}
-                      >
-                        {o.correct ? '✓ ' : ''}
-                        {o.text}
-                      </span>
+                      </div>
                     ))}
+                    {d.type !== 'truefalse' && (
+                      <Button variant="outline" size="sm" onClick={() => addOption(d)}>
+                        <Plus className="h-3.5 w-3.5" /> Добави отговор
+                      </Button>
+                    )}
                   </div>
                 )}
-                {d.explanation && <p className="mt-1.5 text-[11px] text-slate-500">💡 {d.explanation}</p>}
+                {d.explanation && <p className="mt-2 text-[11px] text-slate-500">💡 {d.explanation}</p>}
               </div>
             ))}
           </div>

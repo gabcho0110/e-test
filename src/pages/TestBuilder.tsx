@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { ArrowLeft, Check, Clock, ListChecks, Plus, Puzzle, Save, Send, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { ArrowLeft, Check, Clock, ListChecks, Plus, Puzzle, Save, Send, Sparkles, Trash2 } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import { useOrgContext } from '../lib/hooks'
 import { db, newId } from '../lib/db'
+import { clearAiTestHandoff, readAiTestHandoff, type AiTestHandoffQuestion } from '../lib/aiTest'
 import { fmtDateTime, fromLocalInput, p, toLocalInput } from '../lib/utils'
 import { QUESTION_TYPE_LABELS, type Exam, type PuzzlePair, type Question, type QuestionOption, type QuestionType } from '../types'
 import {
@@ -76,15 +77,48 @@ function validateQuestion(q: DraftQuestion): string | null {
   return null
 }
 
+/** Converts a question generated in AI Tools into an editable builder draft. */
+function fromAiQuestion(q: AiTestHandoffQuestion): DraftQuestion {
+  let options: QuestionOption[] = []
+  if (q.type === 'truefalse') {
+    const truthy = q.options.find((o) => o.text.trim().toLowerCase() === 'вярно')
+    const isTrue = truthy ? truthy.correct : (q.options[0]?.correct ?? true)
+    options = [option('Вярно', isTrue), option('Невярно', !isTrue)]
+  } else if (q.type === 'single' || q.type === 'multiple') {
+    options = q.options.filter((o) => o.text.trim()).map((o) => option(o.text, o.correct))
+    if (options.length < 2) options = defaultOptions()
+    if (q.type === 'single' && options.filter((o) => o.correct).length !== 1) {
+      const first = Math.max(0, options.findIndex((o) => o.correct))
+      options = options.map((o, i) => ({ ...o, correct: i === first }))
+    }
+    if (q.type === 'multiple' && !options.some((o) => o.correct)) options[0] = { ...options[0], correct: true }
+  }
+  return {
+    key: newId('dq'),
+    type: q.type,
+    text: q.text,
+    points: Number(q.points) > 0 ? Number(q.points) : q.type === 'open' ? 8 : 3,
+    options,
+    pairs: defaultPairs(),
+    numericAnswer: '',
+    tolerance: '0',
+    acceptedKeywords: '',
+  }
+}
+
 export default function TestBuilder() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const toast = useToast()
   const { session, org } = useAuth()
   const { subjects, scales } = useOrgContext()
 
-  const [title, setTitle] = useState('')
-  const [subjectId, setSubjectId] = useState('')
-  const [description, setDescription] = useState('')
+  const fromAi = searchParams.get('from') === 'ai'
+  const handoff = useMemo(() => (fromAi ? readAiTestHandoff() : null), [fromAi])
+
+  const [title, setTitle] = useState(handoff?.title ?? '')
+  const [subjectId, setSubjectId] = useState(handoff?.subjectId ?? '')
+  const [description, setDescription] = useState(handoff ? 'Въпроси, генерирани с AI инструмента.' : '')
   const [instructions, setInstructions] = useState('')
   const [scaleId, setScaleId] = useState('')
   const [minutesPerQuestion, setMinutesPerQuestion] = useState(0)
@@ -93,8 +127,15 @@ export default function TestBuilder() {
   const [maxAttempts, setMaxAttempts] = useState(1)
   const [opensAt, setOpensAt] = useState(toLocalInput(new Date().toISOString()))
   const [closesAt, setClosesAt] = useState(toLocalInput(new Date(Date.now() + 7 * 86400000).toISOString()))
-  const [questions, setQuestions] = useState<DraftQuestion[]>([blankQuestion()])
+  const [questions, setQuestions] = useState<DraftQuestion[]>(() =>
+    handoff && handoff.questions.length ? handoff.questions.map(fromAiQuestion) : [blankQuestion()],
+  )
   const [saving, setSaving] = useState(false)
+
+  // The handoff is consumed once the builder has taken it.
+  useEffect(() => {
+    if (handoff) clearAiTestHandoff()
+  }, [handoff])
 
   const effectiveSubjectId = subjectId || subjects.data[0]?.id || ''
   const effectiveScaleId = scaleId || org?.settings.defaultScaleId || scales.data[0]?.id || ''
@@ -245,6 +286,16 @@ export default function TestBuilder() {
       <button onClick={() => navigate('/exams')} className="mb-3 flex items-center gap-1.5 text-[12.5px] text-slate-500 hover:text-slate-800">
         <ArrowLeft className="h-3.5 w-3.5" /> Назад към изпитите
       </button>
+
+      {handoff && (
+        <div className="mb-4 flex items-start gap-2 rounded-xl border border-brand-200 bg-brand-50 px-3.5 py-2.5 text-[12px] text-brand-800">
+          <Sparkles className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            Въпросите са попълнени от AI инструмента. Можете да ги редактирате, изтриете или добавите нови, преди да
+            запазите теста.
+          </span>
+        </div>
+      )}
 
       <PageHeader
         breadcrumb="Изпити"

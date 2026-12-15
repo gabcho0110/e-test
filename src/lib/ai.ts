@@ -22,6 +22,9 @@ export interface DraftQuestion {
   text: string
   options: { text: string; correct: boolean }[]
   explanation?: string
+  /** sample answer for open questions (reference for the teacher) */
+  modelAnswer?: string
+  acceptedKeywords?: string[]
   tags: string[]
 }
 
@@ -100,6 +103,8 @@ function definition(term: string, sentence: string): DraftQuestion {
     text: `Обяснете с 2–3 изречения понятието „${term}“ и дайте пример за приложението му.`,
     options: [],
     explanation: `Ориентир за оценяване: ${sentence}`,
+    modelAnswer: `„${term}“ е ключово понятие по темата. ${sentence} Пример за приложение: „${term}“ се използва при решаване на практически задачи и анализ на учебния материал.`,
+    acceptedKeywords: keyTerms(sentence, 5),
     tags: ['auto-generated', 'open', term],
   }
 }
@@ -167,12 +172,18 @@ function localGenerate(opts: {
       type: 'open',
       text: `Дефинирайте понятието „${opts.topic}“ и посочете три негови основни характеристики.`,
       options: [],
+      modelAnswer: `„${opts.topic}“ е основно понятие в темата. Негови основни характеристики: 1) има ясно определена същност и обхват; 2) прилага се при решаване на задачи и анализ на ситуации; 3) свързва се с останалите понятия от темата.`,
+      acceptedKeywords: ['определение', 'характеристики', 'приложение'],
+      explanation: 'Очаква се ясна дефиниция и поне три характеристики.',
       tags: ['auto-generated', 'concept'],
     },
     {
       type: 'open',
       text: `Опишете практическо приложение на „${opts.topic}“ и обяснете защо е важно.`,
       options: [],
+      modelAnswer: `„${opts.topic}“ намира практическо приложение при решаване на задачи и вземане на решения в съответната област. Важно е, защото позволява по-точно разбиране на темата, по-надеждни резултати и правилно прилагане на знанията в нови ситуации.`,
+      acceptedKeywords: ['приложение', 'пример', 'значение'],
+      explanation: 'Очаква се конкретен пример и обосновка на значението.',
       tags: ['auto-generated', 'application'],
     },
     {
@@ -210,7 +221,8 @@ async function remoteGenerate(opts: {
 }): Promise<DraftQuestion[]> {
   const cfg = opts.config!
   const prompt = `Генерирай ${opts.count} въпроса на български по тема "${opts.topic}". Типове: ${opts.types.join(', ')}.
-Върни САМО JSON масив: [{"type":"single|multiple|truefalse|open","text":"...","options":[{"text":"...","correct":true}],"explanation":"..."}]
+Върни САМО JSON масив: [{"type":"single|multiple|truefalse|open","text":"...","options":[{"text":"...","correct":true}],"explanation":"...","modelAnswer":"...","acceptedKeywords":["..."]}]
+За отворените въпроси (type "open") задължително дай "modelAnswer" — пълен примерен отговор, и "acceptedKeywords" — 3–5 ключови думи.
 Материал: ${(opts.sourceText || '').slice(0, 6000)}`
   const res = await fetch(cfg.endpoint!, {
     method: 'POST',
@@ -233,6 +245,8 @@ async function remoteGenerate(opts: {
       text: q.text,
       options: (q.options ?? []).map((o) => ({ text: o.text, correct: !!o.correct })),
       explanation: q.explanation,
+      modelAnswer: q.modelAnswer,
+      acceptedKeywords: Array.isArray(q.acceptedKeywords) ? q.acceptedKeywords.filter((k) => typeof k === 'string' && k.trim()) : undefined,
       tags: ['ai', 'remote'],
     }))
 }

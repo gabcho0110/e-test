@@ -7,6 +7,8 @@ export interface AiTestHandoffQuestion {
   points: number
   options: { text: string; correct: boolean }[]
   explanation?: string
+  modelAnswer?: string
+  acceptedKeywords?: string[]
 }
 
 export interface AiTestHandoff {

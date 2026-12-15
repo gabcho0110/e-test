@@ -117,6 +117,8 @@ export interface Question {
   pairs?: PuzzlePair[]
   /** accepted keywords for open questions (used by the AI pre-grader) */
   acceptedKeywords: string[]
+  /** sample / model answer for open questions — shown to the teacher while grading */
+  modelAnswer?: string
   numericAnswer?: number
   tolerance?: number
   points: number

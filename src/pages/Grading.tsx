@@ -158,7 +158,7 @@ function GradingPanel({ attempt, onClose }: { attempt: Attempt | null; onClose: 
     const res = await gradeOpenAnswer({
       question: q.text,
       answer,
-      rubric: q.explanation,
+      rubric: q.modelAnswer || q.explanation,
       keywords: q.acceptedKeywords,
       maxPoints: points,
     })
@@ -243,7 +243,18 @@ function GradingPanel({ attempt, onClose }: { attempt: Attempt | null; onClose: 
 
                 {isOpen ? (
                   <>
+                    {(q.modelAnswer || q.explanation) && (
+                      <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50/70 p-3">
+                        <p className="text-[10.5px] font-semibold uppercase tracking-wide text-emerald-700">
+                          {q.modelAnswer ? 'Примерен отговор' : 'Ориентир за оценяване'}
+                        </p>
+                        <p className="mt-1 whitespace-pre-line text-[12px] leading-relaxed text-emerald-900">
+                          {q.modelAnswer || q.explanation}
+                        </p>
+                      </div>
+                    )}
                     <div className="mt-2 rounded-lg border border-slate-200 bg-white p-3">
+                      <p className="mb-1 text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">Отговор на ученика</p>
                       <p className="whitespace-pre-line text-[12.5px] leading-relaxed text-slate-700">
                         {ans?.text?.trim() || <span className="text-slate-400">Няма отговор</span>}
                       </p>
@@ -271,6 +282,9 @@ function GradingPanel({ attempt, onClose }: { attempt: Attempt | null; onClose: 
                         Ключови думи: {q.acceptedKeywords.join(', ') || '—'}
                       </span>
                     </div>
+                    <p className="mt-1.5 text-[10.5px] text-slate-400">
+                      Въведете точките сами или използвайте AI предложението, след което натиснете „Публикувай оценката“.
+                    </p>
                   </>
                 ) : q.type === 'puzzle' ? (
                   <div className="mt-2 space-y-1.5">

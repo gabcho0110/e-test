@@ -32,6 +32,7 @@ interface DraftQuestion {
   numericAnswer: string
   tolerance: string
   acceptedKeywords: string
+  modelAnswer: string
 }
 
 const option = (text = '', correct = false): QuestionOption => ({ id: newId('opt'), text, correct })
@@ -54,6 +55,7 @@ const blankQuestion = (type: QuestionType = 'single'): DraftQuestion => ({
   numericAnswer: '',
   tolerance: '0',
   acceptedKeywords: '',
+  modelAnswer: '',
 })
 
 function validateQuestion(q: DraftQuestion): string | null {
@@ -102,7 +104,8 @@ function fromAiQuestion(q: AiTestHandoffQuestion): DraftQuestion {
     pairs: defaultPairs(),
     numericAnswer: '',
     tolerance: '0',
-    acceptedKeywords: '',
+    acceptedKeywords: (q.acceptedKeywords ?? []).join(', '),
+    modelAnswer: q.modelAnswer ?? '',
   }
 }
 
@@ -219,6 +222,7 @@ export default function TestBuilder() {
           options: cleanOptions,
           pairs: q.type === 'puzzle' ? q.pairs.map((pair) => ({ ...pair, left: pair.left.trim(), right: pair.right.trim() })) : undefined,
           acceptedKeywords: q.acceptedKeywords.split(',').map((x) => x.trim()).filter(Boolean),
+          modelAnswer: q.type === 'open' ? q.modelAnswer.trim() || undefined : undefined,
           numericAnswer: q.type === 'numeric' ? Number(q.numericAnswer.replace(',', '.')) : undefined,
           tolerance: q.type === 'numeric' ? Math.max(0, Number(q.tolerance.replace(',', '.')) || 0) : undefined,
           points: Number(q.points) || 1,
@@ -473,7 +477,18 @@ export default function TestBuilder() {
                   )}
 
                   {q.type === 'open' && (
-                    <div className="mt-3">
+                    <div className="mt-3 space-y-3">
+                      <Field
+                        label="Примерен отговор"
+                        hint="Ориентир за преподавателя при проверка — показва се до отговора на ученика."
+                      >
+                        <Textarea
+                          value={q.modelAnswer}
+                          onChange={(e) => updateQuestion(q.key, { modelAnswer: e.target.value })}
+                          className="min-h-[80px]"
+                          placeholder="Напишете примерен (образцов) отговор…"
+                        />
+                      </Field>
                       <Field label="Ключови думи за проверка" hint="По избор, разделени със запетая. Помагат на AI предложението при оценяване.">
                         <Input
                           value={q.acceptedKeywords}

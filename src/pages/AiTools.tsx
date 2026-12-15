@@ -149,7 +149,8 @@ function Generator() {
       text: d.text.trim(),
       media: [],
       options: d.options.filter((o) => o.text.trim()).map((o) => ({ id: newId('opt'), text: o.text.trim(), correct: o.correct })),
-      acceptedKeywords: [],
+      acceptedKeywords: d.acceptedKeywords ?? [],
+      modelAnswer: d.type === 'open' ? d.modelAnswer?.trim() || undefined : undefined,
       points: Number(d.points) || 1,
       difficulty,
       tags: d.tags,
@@ -176,6 +177,8 @@ function Generator() {
         points: Number(d.points) || 1,
         options: d.options.filter((o) => o.text.trim()).map((o) => ({ text: o.text.trim(), correct: o.correct })),
         explanation: d.explanation,
+        modelAnswer: d.type === 'open' ? d.modelAnswer?.trim() || undefined : undefined,
+        acceptedKeywords: d.acceptedKeywords,
       })),
     })
     navigate('/tests/new?from=ai')
@@ -378,6 +381,20 @@ function Generator() {
                     )}
                   </div>
                 )}
+                {d.type === 'open' && (
+                  <div className="mt-2">
+                    <label className="mb-1 block text-[11px] font-medium text-emerald-700">Примерен отговор (ориентир за проверка)</label>
+                    <Textarea
+                      value={d.modelAnswer ?? ''}
+                      onChange={(e) => updateDraft(d.key, { modelAnswer: e.target.value })}
+                      className="min-h-[70px] text-[12px]"
+                      placeholder="Напишете примерен отговор, по който да проверявате ученическите отговори…"
+                    />
+                    {d.acceptedKeywords && d.acceptedKeywords.length > 0 && (
+                      <p className="mt-1 text-[10.5px] text-slate-400">Ключови думи: {d.acceptedKeywords.join(', ')}</p>
+                    )}
+                  </div>
+                )}
                 {d.explanation && <p className="mt-2 text-[11px] text-slate-500">💡 {d.explanation}</p>}
               </div>
             ))}
@@ -414,7 +431,7 @@ function AiGrader() {
     const res = await gradeOpenAnswer({
       question: q.text,
       answer,
-      rubric: q.explanation,
+      rubric: q.modelAnswer || q.explanation,
       keywords: q.acceptedKeywords,
       maxPoints: points,
     })

@@ -240,6 +240,13 @@ export interface GradingScale {
   bands: GradeBand[]
 }
 
+export interface CertificateSigner {
+  name: string
+  role?: string
+  /** Data URL of the drawn electronic signature */
+  signatureDataUrl: string
+}
+
 export interface Certificate {
   id: string
   orgId: string
@@ -259,6 +266,8 @@ export interface Certificate {
   signerName?: string
   /** Data URL of the drawn electronic signature */
   signatureDataUrl?: string
+  /** One or more electronic signatures (each with its own name/role and drawn signature). */
+  signers?: CertificateSigner[]
   issuedBy?: string
 }
 

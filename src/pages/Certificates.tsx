@@ -25,10 +25,24 @@ import {
   Textarea,
   useToast,
 } from '../components/ui'
-import type { Certificate } from '../types'
+import type { Certificate, CertificateSigner } from '../types'
 
 const esc = (value: string) =>
   value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+/** All signatures of a certificate (supports older single-signature records). */
+const certSigners = (c: Certificate): CertificateSigner[] => {
+  if (c.signers && c.signers.length > 0) return c.signers
+  if (c.signatureDataUrl || c.signerName) return [{ name: c.signerName ?? '', signatureDataUrl: c.signatureDataUrl ?? '' }]
+  return []
+}
+
+interface SignerDraft {
+  key: string
+  name: string
+  role: string
+  signature: string
+}
 
 export default function Certificates() {
   const { session, org } = useAuth()
@@ -43,9 +57,15 @@ export default function Certificates() {
   const [selectedUsers, setSelectedUsers] = useState<string[]>([])
   const [certTitle, setCertTitle] = useState('Сертификат за постижение')
   const [certDescription, setCertDescription] = useState('за успешно преминат курс / изпит')
-  const [signerName, setSignerName] = useState('')
-  const [signature, setSignature] = useState('')
+  const [signers, setSigners] = useState<SignerDraft[]>([])
   const [issuing, setIssuing] = useState(false)
+
+  const [signingCert, setSigningCert] = useState<Certificate | null>(null)
+  const [extraName, setExtraName] = useState('')
+  const [extraRole, setExtraRole] = useState('')
+  const [extraSignature, setExtraSignature] = useState('')
+  const [extraPadKey, setExtraPadKey] = useState(0)
+  const [addingSigner, setAddingSigner] = useState(false)
 
   const students = useMemo(() => users.data.filter((u) => rolesOf(u).includes('student')), [users.data])
   const visibleStudents = useMemo(() => {
@@ -93,15 +113,25 @@ export default function Certificates() {
     const exam = maps.examById.get(c.examId)
     const scale = exam ? maps.scaleById.get(exam.scaleId) : undefined
     const manual = !!c.manual || !c.examId
-    const safeSignature = c.signatureDataUrl?.startsWith('data:image/') ? c.signatureDataUrl : ''
-    const signatureBlock = `
-      <div style="margin-top:26px;display:flex;flex-direction:column;align-items:center;gap:2px">
-        ${safeSignature ? `<img src="${safeSignature}" alt="Подпис" style="max-height:74px;max-width:230px;object-fit:contain" />` : '<div style="height:20px"></div>'}
-        <div style="width:230px;border-top:1px solid #94a3b8;padding-top:4px">
-          <p style="margin:0;font-size:12px;font-weight:600">${esc(c.signerName || '')}</p>
-          <p class="muted" style="margin:0;font-size:10px">електронен подпис</p>
-        </div>
-      </div>`
+    const signers = certSigners(c)
+    const signatureBlock =
+      signers.length > 0
+        ? `<div style="margin-top:26px;display:flex;flex-wrap:wrap;justify-content:center;gap:22px 34px">
+            ${signers
+              .map((s) => {
+                const safe = s.signatureDataUrl?.startsWith('data:image/') ? s.signatureDataUrl : ''
+                return `<div style="display:flex;flex-direction:column;align-items:center;gap:2px;min-width:200px">
+                  ${safe ? `<img src="${safe}" alt="Подпис" style="max-height:74px;max-width:220px;object-fit:contain" />` : '<div style="height:20px"></div>'}
+                  <div style="width:220px;border-top:1px solid #94a3b8;padding-top:4px">
+                    <p style="margin:0;font-size:12px;font-weight:600">${esc(s.name || '')}</p>
+                    ${s.role ? `<p style="margin:0;font-size:11px;color:#475569">${esc(s.role)}</p>` : ''}
+                    <p class="muted" style="margin:0;font-size:10px">електронен подпис</p>
+                  </div>
+                </div>`
+              })
+              .join('')}
+          </div>`
+        : ''
     const resultBlock = manual
       ? ''
       : `<div style="display:flex;justify-content:center;gap:36px;margin:22px 0">
@@ -155,13 +185,21 @@ export default function Certificates() {
     toast(`Издадени ${eligible.length} сертификата`)
   }
 
+  const addSignerRow = () =>
+    setSigners((prev) => [...prev, { key: newId('s'), name: '', role: '', signature: '' }])
+
+  const updateSigner = (key: string, patch: Partial<SignerDraft>) =>
+    setSigners((prev) => prev.map((s) => (s.key === key ? { ...s, ...patch } : s)))
+
+  const removeSigner = (key: string) =>
+    setSigners((prev) => (prev.length <= 1 ? prev : prev.filter((s) => s.key !== key)))
+
   const openIssue = () => {
     setUserQ('')
     setSelectedUsers([])
     setCertTitle('Сертификат за постижение')
     setCertDescription('за успешно преминат курс / изпит')
-    setSignerName(session?.displayName ?? '')
-    setSignature('')
+    setSigners([{ key: newId('s'), name: session?.displayName ?? '', role: '', signature: '' }])
     setIssueOpen(true)
   }
 
@@ -172,13 +210,22 @@ export default function Certificates() {
     if (!session) return
     if (selectedUsers.length === 0) return toast('Изберете поне един потребител.', 'error')
     if (!certTitle.trim()) return toast('Въведете заглавие на сертификата.', 'error')
-    if (!signerName.trim()) return toast('Въведете име на подписващия.', 'error')
-    if (!signature) return toast('Нарисувайте електронен подпис.', 'error')
+    if (signers.length === 0) return toast('Добавете поне един подписващ.', 'error')
+    for (let i = 0; i < signers.length; i++) {
+      const s = signers[i]
+      if (!s.name.trim()) return toast(`Въведете име на подписващия №${i + 1}.`, 'error')
+      if (!s.signature) return toast(`Нарисувайте електронен подпис за подписващия №${i + 1}.`, 'error')
+    }
     setIssuing(true)
     try {
       const now = new Date().toISOString()
       const base = certificates.data.length + 1041
       const year = new Date().getFullYear()
+      const cleanSigners: CertificateSigner[] = signers.map((s) => ({
+        name: s.name.trim(),
+        role: s.role.trim() || undefined,
+        signatureDataUrl: s.signature,
+      }))
       await Promise.all(
         selectedUsers.map((userId, idx) =>
           db.create('certificates', {
@@ -193,8 +240,9 @@ export default function Certificates() {
             manual: true,
             title: certTitle.trim(),
             description: certDescription.trim(),
-            signerName: signerName.trim(),
-            signatureDataUrl: signature,
+            signerName: cleanSigners[0].name,
+            signatureDataUrl: cleanSigners[0].signatureDataUrl,
+            signers: cleanSigners,
             issuedBy: session.uid,
           } satisfies Certificate),
         ),
@@ -205,6 +253,39 @@ export default function Certificates() {
       toast('Грешка при издаване на сертификатите', 'error')
     } finally {
       setIssuing(false)
+    }
+  }
+
+  const openSign = (c: Certificate) => {
+    setSigningCert(c)
+    setExtraName(session?.displayName ?? '')
+    setExtraRole('')
+    setExtraSignature('')
+    setExtraPadKey((k) => k + 1)
+  }
+
+  const saveExtraSigner = async () => {
+    if (!signingCert) return
+    if (!extraName.trim()) return toast('Въведете име на подписващия.', 'error')
+    if (!extraSignature) return toast('Нарисувайте електронен подпис.', 'error')
+    setAddingSigner(true)
+    try {
+      const existing = certSigners(signingCert)
+      const next: CertificateSigner[] = [
+        ...existing,
+        { name: extraName.trim(), role: extraRole.trim() || undefined, signatureDataUrl: extraSignature },
+      ]
+      await db.update('certificates', signingCert.id, {
+        signers: next,
+        signerName: next[0]?.name ?? '',
+        signatureDataUrl: next[0]?.signatureDataUrl ?? '',
+      })
+      toast('Подписът е добавен към сертификата')
+      setSigningCert(null)
+    } catch {
+      toast('Грешка при добавяне на подписа', 'error')
+    } finally {
+      setAddingSigner(false)
     }
   }
 
@@ -269,9 +350,14 @@ export default function Certificates() {
                       <td className="td font-medium text-slate-900">{maps.userById.get(c.userId)?.displayName ?? '—'}</td>
                       <td className="td max-w-[220px]">
                         <span className="block truncate text-[12.5px]">{certTitleOf(c)}</span>
-                        {c.signatureDataUrl && (
-                          <span className="mt-0.5 flex items-center gap-1 text-[10.5px] text-emerald-600">
-                            <PenLine className="h-3 w-3" /> подписан електронно{c.signerName ? ` · ${c.signerName}` : ''}
+                        {certSigners(c).length > 0 && (
+                          <span className="mt-0.5 flex items-start gap-1 text-[10.5px] text-emerald-600">
+                            <PenLine className="mt-0.5 h-3 w-3 shrink-0" />
+                            <span>
+                              {certSigners(c).length > 1
+                                ? `подписан от ${certSigners(c).length} души · ${certSigners(c).map((s) => s.name).join(', ')}`
+                                : `подписан електронно${certSigners(c)[0].name ? ` · ${certSigners(c)[0].name}` : ''}`}
+                            </span>
                           </span>
                         )}
                       </td>
@@ -288,6 +374,11 @@ export default function Certificates() {
                       <td className="td whitespace-nowrap text-[12px] text-slate-500">{fmtDate(c.issuedAt)}</td>
                       <td className="td text-right">
                         <div className="flex justify-end gap-1">
+                          {!isStudent && (
+                            <IconButton label="Добави подпис" onClick={() => openSign(c)}>
+                              <PenLine className="h-3.5 w-3.5" />
+                            </IconButton>
+                          )}
                           <IconButton label="Печат / PDF" onClick={() => printCert(c)}>
                             <Printer className="h-3.5 w-3.5" />
                           </IconButton>
@@ -388,23 +479,123 @@ export default function Certificates() {
             <Field label="Заглавие на сертификата" required>
               <Input value={certTitle} onChange={(e) => setCertTitle(e.target.value)} placeholder="Сертификат за постижение" />
             </Field>
-            <Field label="Име на подписващия" required>
-              <Input value={signerName} onChange={(e) => setSignerName(e.target.value)} placeholder="Име и длъжност" />
-            </Field>
-            <Field label="Описание / повод" className="sm:col-span-2">
+            <Field label="Описание / повод">
               <Textarea
                 value={certDescription}
                 onChange={(e) => setCertDescription(e.target.value)}
-                className="min-h-[70px]"
+                className="min-h-[42px]"
                 placeholder="за успешно преминат курс / изпит"
               />
             </Field>
           </div>
 
-          <Field label="Електронен подпис" required>
-            <SignaturePad onChange={setSignature} />
-          </Field>
+          <div>
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="label mb-0">Подписващи ({signers.length})</span>
+              <button
+                type="button"
+                onClick={addSignerRow}
+                className="inline-flex items-center gap-1 text-[11.5px] font-medium text-brand-600 hover:underline"
+              >
+                <Plus className="h-3.5 w-3.5" /> Добави подписващ
+              </button>
+            </div>
+            <div className="space-y-3">
+              {signers.map((s, idx) => (
+                <div key={s.key} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-[11.5px] font-semibold text-slate-600">Подписващ №{idx + 1}</span>
+                    {signers.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => removeSigner(s.key)}
+                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11.5px] font-medium text-rose-600 hover:bg-rose-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Премахни
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field label="Име на подписващия" required>
+                      <Input
+                        value={s.name}
+                        onChange={(e) => updateSigner(s.key, { name: e.target.value })}
+                        placeholder="Име и фамилия"
+                      />
+                    </Field>
+                    <Field label="Длъжност / роля">
+                      <Input
+                        value={s.role}
+                        onChange={(e) => updateSigner(s.key, { role: e.target.value })}
+                        placeholder="например: Директор, Класен ръководител"
+                      />
+                    </Field>
+                  </div>
+                  <div className="mt-3">
+                    <Field label="Електронен подпис" required>
+                      <SignaturePad key={s.key} onChange={(dataUrl) => updateSigner(s.key, { signature: dataUrl })} />
+                    </Field>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
+      </Modal>
+
+      <Modal
+        open={!!signingCert}
+        onClose={() => setSigningCert(null)}
+        title="Добави електронен подпис"
+        subtitle={
+          signingCert
+            ? `Сертификат ${signingCert.number} · ${maps.userById.get(signingCert.userId)?.displayName ?? ''}`
+            : ''
+        }
+        size="md"
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setSigningCert(null)}>
+              Отказ
+            </Button>
+            <Button onClick={saveExtraSigner} loading={addingSigner}>
+              <PenLine className="h-4 w-4" /> Добави подписа
+            </Button>
+          </>
+        }
+      >
+        {signingCert && (
+          <div className="space-y-4">
+            {certSigners(signingCert).length > 0 && (
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                <p className="mb-1 text-[11.5px] font-semibold text-slate-600">Вече подписали:</p>
+                <ul className="space-y-0.5 text-[12px] text-slate-700">
+                  {certSigners(signingCert).map((s, i) => (
+                    <li key={i}>
+                      {s.name}
+                      {s.role ? ` — ${s.role}` : ''}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Име на подписващия" required>
+                <Input value={extraName} onChange={(e) => setExtraName(e.target.value)} placeholder="Име и фамилия" />
+              </Field>
+              <Field label="Длъжност / роля">
+                <Input
+                  value={extraRole}
+                  onChange={(e) => setExtraRole(e.target.value)}
+                  placeholder="например: Директор, Класен ръководител"
+                />
+              </Field>
+            </div>
+            <Field label="Електронен подпис" required>
+              <SignaturePad key={extraPadKey} onChange={setExtraSignature} />
+            </Field>
+          </div>
+        )}
       </Modal>
 
       <ConfirmDialog

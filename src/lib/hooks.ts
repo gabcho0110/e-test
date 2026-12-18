@@ -87,9 +87,14 @@ export function useOrgContext() {
       loading: ownExams.loading || assignedExams.loading || groupExams.loading,
     }
   }, [teacherOnly, ownExams, assignedExams, groupExams])
-  const attemptsRaw = useCollection<Attempt>('attempts')
+  // A pure student may only list their own attempts/certificates (Firestore rules
+  // require the userId filter); staff query the whole organisation.
+  const isStaffMember = roleList.some((r) => r === 'superadmin' || r === 'org_admin' || r === 'teacher' || r === 'proctor')
+  const studentOnly = roleList.includes('student') && !isStaffMember
+  const ownOnly: DbQuery['where'] = studentOnly ? [['userId', '==', session?.uid ?? '']] : []
+  const attemptsRaw = useCollection<Attempt>('attempts', ownOnly)
   const scales = useCollection<GradingScale>('scales')
-  const certificatesRaw = useCollection<Certificate>('certificates')
+  const certificatesRaw = useCollection<Certificate>('certificates', ownOnly)
 
   const examIds = useMemo(() => new Set(exams.data.map((e) => e.id)), [exams.data])
   const attempts = useMemo(

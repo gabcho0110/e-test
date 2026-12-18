@@ -85,14 +85,48 @@ export function Layout({ children }: { children: React.ReactNode }) {
     setUserOpen(false)
   }, [location.pathname])
 
+  const isStaffMember = (session?.roles ?? []).some(
+    (r) => r === 'superadmin' || r === 'org_admin' || r === 'teacher' || r === 'proctor',
+  )
+
   useEffect(() => {
     if (!session?.orgId) return
-    return db.subscribe<Notification>(
+    if (isStaffMember) {
+      return db.subscribe<Notification>(
+        'notifications',
+        { where: [['orgId', '==', session.orgId]], orderBy: ['createdAt', 'desc'], limit: 12 },
+        setNotifs,
+      )
+    }
+    // Students may read only notifications addressed to them or broadcast (*).
+    let mine: Notification[] = []
+    let broadcast: Notification[] = []
+    const merge = () => {
+      setNotifs(
+        [...mine, ...broadcast].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 12),
+      )
+    }
+    const unsubMine = db.subscribe<Notification>(
       'notifications',
-      { where: [['orgId', '==', session.orgId]], orderBy: ['createdAt', 'desc'], limit: 12 },
-      setNotifs,
+      { where: [['orgId', '==', session.orgId], ['userId', '==', session.uid]], orderBy: ['createdAt', 'desc'] },
+      (rows) => {
+        mine = rows
+        merge()
+      },
     )
-  }, [session?.orgId])
+    const unsubBroadcast = db.subscribe<Notification>(
+      'notifications',
+      { where: [['orgId', '==', session.orgId], ['userId', '==', '*']], orderBy: ['createdAt', 'desc'] },
+      (rows) => {
+        broadcast = rows
+        merge()
+      },
+    )
+    return () => {
+      unsubMine()
+      unsubBroadcast()
+    }
+  }, [session?.orgId, session?.uid, isStaffMember])
 
   useEffect(() => {
     const onClick = (e: MouseEvent) => {

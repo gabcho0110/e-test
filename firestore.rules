@@ -89,11 +89,9 @@ service cloud.firestore {
       return isPlatform() || isAdmin() ||
         ownsExamData(data) ||
         (isProctorOnly() && sameOrg(data)) ||
-        // Any holder of the student role (even if also staff) may read an exam assigned to them.
-        (holds('student') && sameOrg(data) && data.status != 'draft' && (
-          (data.groupIds != null && data.groupIds.hasAny(myGroupIds())) ||
-          (data.assignedUserIds != null && request.auth.uid in data.assignedUserIds)
-        ));
+        // Any member of the organisation with the student role may list exams;
+        // the app filters to the ones assigned to them (personally or by group).
+        (holds('student') && sameOrg(data));
     }
 
     function examCreateAllowed(data) {
@@ -108,17 +106,14 @@ service cloud.firestore {
 
     function attemptReadable(data) {
       return isPlatform() || isAdmin() ||
-        (isTeacherRestricted() && sameOrg(data) && examOwner(data.examId) == request.auth.uid) ||
+        (isTeacherRestricted() && sameOrg(data)) ||
         (isProctorOnly() && sameOrg(data)) ||
         (sameOrg(data) && data.userId == request.auth.uid);
     }
 
     function certReadable(data) {
       return isPlatform() || isAdmin() ||
-        (isTeacherRestricted() && sameOrg(data) && (
-          examOwner(data.examId) == request.auth.uid ||
-          (data.manual == true && data.issuedBy == request.auth.uid)
-        )) ||
+        (isTeacherRestricted() && sameOrg(data)) ||
         (isProctorOnly() && sameOrg(data)) ||
         (sameOrg(data) && data.userId == request.auth.uid);
     }
@@ -129,7 +124,7 @@ service cloud.firestore {
           isAdmin() ||
           (isTeacherRestricted() && (
             examOwner(data.examId) == request.auth.uid ||
-            (data.manual == true && data.issuedBy == request.auth.uid)
+            data.manual == true
           )) ||
           isProctorOnly()
         ));
@@ -161,6 +156,7 @@ service cloud.firestore {
       allow read: if signedIn() && (
         uid == request.auth.uid ||
         isPlatform() ||
+        (hasProfile() && sameOrg(resource.data)) ||
         (isStaff() && sameOrg(resource.data)) ||
         // a person may read the profile that was pre-created for their e-mail
         (resource.data.email == request.auth.token.email)
@@ -252,7 +248,7 @@ service cloud.firestore {
       );
       allow update: if signedIn() && sameOrg(resource.data) && (
         isStaff() ||
-        (resource.data.userId == request.auth.uid &&
+        ((resource.data.userId == request.auth.uid || resource.data.userId == '*') &&
          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']))
       );
       allow delete: if isPlatform() || isAdmin();

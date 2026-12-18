@@ -205,10 +205,16 @@ export const db = {
     }
     const ref = collection(fs, col)
     const constraints = (q?.where ?? []).map(([f, op, v]) => where(f, op as never, v as never))
-    return onSnapshot(constraints.length ? query(ref, ...constraints) : query(ref), (snap) => {
-      const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as T)
-      cb(applyQuery(rows as Record<string, unknown>[], { orderBy: q?.orderBy, limit: q?.limit }) as T[])
-    })
+    return onSnapshot(
+      constraints.length ? query(ref, ...constraints) : query(ref),
+      (snap) => {
+        const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as T)
+        cb(applyQuery(rows as Record<string, unknown>[], { orderBy: q?.orderBy, limit: q?.limit }) as T[])
+      },
+      (error) => {
+        console.error(`[db] subscription failed for "${col}"`, error)
+      },
+    )
   },
 }
 

@@ -185,7 +185,7 @@ export function gradeTone(label: string): 'green' | 'blue' | 'amber' | 'red' {
   return 'red'
 }
 
-export const passed = (attempt: Attempt, exam: Exam) => attempt.percent >= exam.passScore
+export const passed = (attempt: Attempt, exam: Exam | null | undefined) => !!exam && attempt.percent >= exam.passScore
 
 // ── proctoring ──────────────────────────────────────────────────────────────
 

@@ -29,10 +29,12 @@ export default function Results() {
   const pool = useMemo(() => {
     // Students only see results that a teacher has already reviewed and published.
     let list = attempts.data.filter((a) => (isStudent ? a.status === 'graded' : a.status !== 'in_progress'))
+    // Skip attempts whose exam was deleted (they have no exam data to compare against).
+    list = list.filter((a) => maps.examById.has(a.examId))
     if (isStudent) list = list.filter((a) => a.userId === session?.uid)
     if (examFilter !== 'all') list = list.filter((a) => a.examId === examFilter)
     return list
-  }, [attempts.data, examFilter, isStudent, session?.uid])
+  }, [attempts.data, examFilter, isStudent, session?.uid, maps.examById])
 
   const ranking = useMemo(
     () =>
@@ -78,6 +80,7 @@ export default function Results() {
       }),
     )
     return [...stats.entries()]
+      .filter(([id]) => questions.data.some((x) => x.id === id))
       .map(([id, s]) => ({
         q: questions.data.find((x) => x.id === id)!,
         rate: s.total ? (s.score / s.total) * 100 : 0,

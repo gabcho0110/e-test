@@ -198,7 +198,7 @@ export default function Dashboard() {
           value={isStudent ? `${avgScore.toFixed(1)}%` : graded.length}
           icon={<ClipboardCheck className="h-4 w-4" />}
           tone="violet"
-          hint={isStudent ? `${graded.filter((a) => passed(a, maps.examById.get(a.examId)!)).length} успешни` : `${pool.filter((a) => a.status === 'submitted').length} чакат проверка`}
+          hint={isStudent ? `${graded.filter((a) => passed(a, maps.examById.get(a.examId))).length} успешни` : `${pool.filter((a) => a.status === 'submitted').length} чакат проверка`}
         />
         <Stat
           label="Среден успех"

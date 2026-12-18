@@ -203,7 +203,11 @@ export const VIOLATION_LABELS: Record<Violation['kind'], string> = {
 
 export function riskScoreOf(violations: Violation[]): number {
   const weight: Record<Violation['severity'], number> = { low: 4, medium: 12, high: 25 }
-  return Math.min(100, violations.reduce((acc, v) => acc + weight[v.severity], 0))
+  // Focus loss is not treated as a risk factor (kept out of the score even for legacy records).
+  return Math.min(
+    100,
+    violations.filter((v) => v.kind !== 'focus_loss').reduce((acc, v) => acc + weight[v.severity], 0),
+  )
 }
 
 export const riskLabel = (score: number) =>

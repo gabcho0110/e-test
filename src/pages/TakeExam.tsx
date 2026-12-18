@@ -37,6 +37,7 @@ export default function TakeExam() {
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [tabWarningOpen, setTabWarningOpen] = useState(false)
   const [result, setResult] = useState<Attempt | null>(null)
   const [warning, setWarning] = useState<string | null>(null)
   const [fullscreen, setFullscreen] = useState(false)
@@ -107,54 +108,26 @@ export default function TakeExam() {
 
   // ── proctoring ────────────────────────────────────────────────────────────
   const addViolation = useCallback(
-    (kind: Violation['kind'], detail: string, severity: Violation['severity'] = 'medium') => {
-      if (!attempt || !exam?.settings.proctoring || attempt.status !== 'in_progress') return
+    (kind: Violation['kind'], detail: string, severity: Violation['severity'] = 'medium'): Violation[] => {
+      const base = attempt?.violations ?? []
+      if (!attempt || !exam?.settings.proctoring || attempt.status !== 'in_progress') return base
       const v: Violation = { kind, at: new Date().toISOString(), detail, severity }
-      setAttempt((prev) => {
-        if (!prev) return prev
-        const violations = [...prev.violations, v]
-        db.update('attempts', prev.id, {
-          violations,
-          riskScore: riskScoreOf(violations),
-          tabSwitches: violations.filter((x) => x.kind === 'tab_switch').length,
-        }).catch(() => {})
-        const count = violations.filter((x) => x.kind === 'tab_switch').length
-        if (kind === 'tab_switch' && count >= (exam.settings.tabSwitchLimit || 3))
-          setWarning(`Внимание: достигнахте лимита от ${exam.settings.tabSwitchLimit} смени на таб. Събитието е докладвано.`)
-        else setWarning(`${VIOLATION_LABELS[kind]} — събитието е регистрирано.`)
-        return { ...prev, violations, riskScore: riskScoreOf(violations), tabSwitches: count }
-      })
-      setTimeout(() => setWarning(null), 5000)
+      const violations = [...base, v]
+      const patch = {
+        violations,
+        riskScore: riskScoreOf(violations),
+        tabSwitches: violations.filter((x) => x.kind === 'tab_switch').length,
+      }
+      setAttempt((prev) => (prev ? { ...prev, ...patch } : prev))
+      db.update('attempts', attempt.id, patch).catch(() => {})
+      if (kind !== 'tab_switch') {
+        setWarning(`${VIOLATION_LABELS[kind]} — събитието е регистрирано.`)
+        setTimeout(() => setWarning(null), 5000)
+      }
+      return violations
     },
     [attempt, exam],
   )
-
-  useEffect(() => {
-    if (!exam?.settings.proctoring || !attempt || attempt.status !== 'in_progress') return
-    const onVisibility = () => {
-      if (document.hidden) addViolation('tab_switch', 'Превключване към друг таб или прозорец', 'medium')
-    }
-    const onBlur = () => addViolation('focus_loss', 'Прозорецът загуби фокус', 'low')
-    const onFsChange = () => {
-      const fs = !!document.fullscreenElement
-      setFullscreen(fs)
-      if (!fs && exam.settings.fullscreen) addViolation('fullscreen_exit', 'Изход от пълноекранен режим', 'medium')
-    }
-    const onCopy = (e: ClipboardEvent) => {
-      e.preventDefault()
-      addViolation('copy_paste', 'Опит за копиране на съдържание', 'low')
-    }
-    document.addEventListener('visibilitychange', onVisibility)
-    window.addEventListener('blur', onBlur)
-    document.addEventListener('fullscreenchange', onFsChange)
-    document.addEventListener('copy', onCopy)
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibility)
-      window.removeEventListener('blur', onBlur)
-      document.removeEventListener('fullscreenchange', onFsChange)
-      document.removeEventListener('copy', onCopy)
-    }
-  }, [exam, attempt, addViolation])
 
   useEffect(() => {
     const handler = (e: BeforeUnloadEvent) => {
@@ -169,24 +142,32 @@ export default function TakeExam() {
 
   // ── submit ────────────────────────────────────────────────────────────────
   const doSubmit = useCallback(
-    async (auto = false) => {
-      if (!attempt || !exam || submittedRef.current) return
+    async (auto = false, reason: 'time' | 'tab' = 'time', override?: Attempt) => {
+      const current = override ?? attempt
+      if (!current || !exam || submittedRef.current) return
       submittedRef.current = true
       setSubmitting(true)
+      setTabWarningOpen(false)
       const scale = await db.get<GradingScale>('scales', exam.scaleId)
       const updated = await submitAttempt({
-        attempt,
+        attempt: current,
         exam,
         questions,
         scale: scale ?? undefined,
-        autoSubmit: auto,
+        autoSubmit: auto && reason === 'time',
         studentName: session?.displayName,
       })
       setResult(updated)
       setSubmitting(false)
       setConfirmOpen(false)
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
-      toast(auto ? 'Времето изтече — работата е предадена автоматично' : 'Работата е предадена успешно')
+      toast(
+        reason === 'tab'
+          ? 'Отворихте друг таб повторно — работата е предадена автоматично'
+          : auto
+            ? 'Времето изтече — работата е предадена автоматично'
+            : 'Работата е предадена успешно',
+      )
     },
     [attempt, exam, questions, toast, session?.displayName],
   )
@@ -195,6 +176,44 @@ export default function TakeExam() {
     if (!attempt || attempt.status !== 'in_progress') return
     if (remaining <= 0 && !submittedRef.current) doSubmit(true)
   }, [remaining, attempt, doSubmit])
+
+  // Tab/window switching: first time → warning, second time → automatic submission.
+  useEffect(() => {
+    if (!exam?.settings.proctoring || !attempt || attempt.status !== 'in_progress') return
+    const onVisibility = () => {
+      if (!document.hidden || submittedRef.current) return
+      const violations = addViolation('tab_switch', 'Превключване към друг таб или прозорец', 'medium')
+      const count = violations.filter((x) => x.kind === 'tab_switch').length
+      if (count >= 2) {
+        const updatedAttempt: Attempt = {
+          ...attempt,
+          violations,
+          riskScore: riskScoreOf(violations),
+          tabSwitches: count,
+        }
+        void doSubmit(true, 'tab', updatedAttempt)
+      } else {
+        setTabWarningOpen(true)
+      }
+    }
+    const onFsChange = () => {
+      const fs = !!document.fullscreenElement
+      setFullscreen(fs)
+      if (!fs && exam.settings.fullscreen) addViolation('fullscreen_exit', 'Изход от пълноекранен режим', 'medium')
+    }
+    const onCopy = (e: ClipboardEvent) => {
+      e.preventDefault()
+      addViolation('copy_paste', 'Опит за копиране на съдържание', 'low')
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    document.addEventListener('fullscreenchange', onFsChange)
+    document.addEventListener('copy', onCopy)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      document.removeEventListener('fullscreenchange', onFsChange)
+      document.removeEventListener('copy', onCopy)
+    }
+  }, [exam, attempt, addViolation, doSubmit])
 
   const enterFullscreen = async () => {
     try {
@@ -578,7 +597,7 @@ export default function TakeExam() {
             <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Сигурност</p>
             <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
               {exam.settings.proctoring
-                ? 'Изпитът се наблюдава: смяна на таб, загуба на фокус и изход от пълноекранен режим се регистрират.'
+                ? 'Изпитът се наблюдава: смяна на таб и изход от пълноекранен режим се регистрират. При втора смяна на таб работата се предава автоматично.'
                 : 'Прокторингът е изключен за този изпит.'}
             </p>
             {attempt.violations.length > 0 && (
@@ -600,6 +619,25 @@ export default function TakeExam() {
           </p>
         </aside>
       </main>
+
+      <Modal
+        open={tabWarningOpen}
+        onClose={() => setTabWarningOpen(false)}
+        title="Внимание: отворихте друг таб"
+        size="sm"
+        footer={<Button onClick={() => setTabWarningOpen(false)}>Разбрах, продължи изпита</Button>}
+      >
+        <div className="space-y-3">
+          <p className="flex items-start gap-2 text-sm text-slate-700">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+            По време на изпита отворихте друг таб или прозорец.
+          </p>
+          <p className="rounded-lg bg-amber-50 px-3 py-2 text-[12.5px] text-amber-900">
+            Това е <strong>първото предупреждение</strong>. При <strong>следващо</strong> отваряне на друг таб работата
+            ви ще бъде предадена <strong>автоматично</strong>.
+          </p>
+        </div>
+      </Modal>
 
       <Modal
         open={confirmOpen}

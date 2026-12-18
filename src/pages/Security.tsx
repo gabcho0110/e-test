@@ -16,17 +16,20 @@ export default function Security() {
   const [severity, setSeverity] = useState<'all' | 'high' | 'medium' | 'low'>('all')
   const [videoOn, setVideoOn] = useState(false)
 
+  // Focus loss is not a risk factor — hide it from monitoring stats (legacy records included).
+  const violationsOf = (a: Attempt) => a.violations.filter((v) => v.kind !== 'focus_loss')
+
   const monitored = useMemo(
     () =>
       attempts.data
-        .filter((a) => a.violations.length > 0)
+        .filter((a) => violationsOf(a).length > 0)
         .filter((a) => examFilter === 'all' || a.examId === examFilter)
-        .filter((a) => severity === 'all' || a.violations.some((v) => v.severity === severity))
+        .filter((a) => severity === 'all' || violationsOf(a).some((v) => v.severity === severity))
         .sort((a, b) => b.riskScore - a.riskScore),
     [attempts.data, examFilter, severity],
   )
 
-  const allViolations = attempts.data.flatMap((a) => a.violations)
+  const allViolations = attempts.data.flatMap((a) => violationsOf(a))
   const byKind = useMemo(() => {
     const map = new Map<string, number>()
     allViolations.forEach((v) => map.set(v.kind, (map.get(v.kind) ?? 0) + 1))
@@ -34,7 +37,7 @@ export default function Security() {
   }, [allViolations])
 
   const highRisk = attempts.data.filter((a) => a.riskScore >= 60).length
-  const clean = attempts.data.filter((a) => a.violations.length === 0).length
+  const clean = attempts.data.filter((a) => violationsOf(a).length === 0).length
 
   const printReport = (a: Attempt) => {
     const exam = maps.examById.get(a.examId)
@@ -51,9 +54,9 @@ export default function Security() {
         <div class="box"><p class="muted">Изпит</p><strong>${exam?.title ?? '—'}</strong><p class="muted">вариант ${a.variant}</p></div>
         <div class="box"><p class="muted">Период</p><strong>${fmtDateTime(a.startedAt)}</strong><p class="muted">до ${fmtDateTime(a.submittedAt)}</p></div>
       </div>
-      <h2>Регистрирани събития (${a.violations.length})</h2>
+      <h2>Регистрирани събития (${violationsOf(a).length})</h2>
       <table><thead><tr><th>Време</th><th>Събитие</th><th>Описание</th><th>Тежест</th></tr></thead><tbody>
-      ${a.violations
+      ${violationsOf(a)
         .map(
           (v) =>
             `<tr><td>${fmtDateTime(v.at)}</td><td>${VIOLATION_LABELS[v.kind]}</td><td>${v.detail}</td><td>${v.severity}</td></tr>`,
@@ -167,12 +170,12 @@ export default function Security() {
                       <td className="td max-w-[180px] truncate text-[12.5px]">{maps.examById.get(a.examId)?.title}</td>
                       <td className="td">
                         <div className="flex flex-wrap gap-1">
-                          {[...new Set(a.violations.map((v) => v.kind))].slice(0, 2).map((k) => (
+                          {[...new Set(violationsOf(a).map((v) => v.kind))].slice(0, 2).map((k) => (
                             <span key={k} className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600">
                               {VIOLATION_LABELS[k]}
                             </span>
                           ))}
-                          {a.violations.length > 2 && <span className="text-[10px] text-slate-400">+{a.violations.length - 2}</span>}
+                          {violationsOf(a).length > 2 && <span className="text-[10px] text-slate-400">+{violationsOf(a).length - 2}</span>}
                         </div>
                       </td>
                       <td className="td text-[12.5px]">{a.tabSwitches}</td>

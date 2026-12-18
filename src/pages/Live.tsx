@@ -246,11 +246,11 @@ export default function Live() {
 
             <div>
               <p className="mb-2 text-[12px] font-semibold text-slate-700">Дневник на събитията</p>
-              {watching.violations.length === 0 ? (
+              {watching.violations.filter((v) => v.kind !== 'focus_loss').length === 0 ? (
                 <p className="rounded-lg bg-emerald-50 px-3 py-2 text-[12px] text-emerald-700">Няма регистрирани нарушения.</p>
               ) : (
                 <div className="space-y-1.5">
-                  {watching.violations.map((v, i) => (
+                  {watching.violations.filter((v) => v.kind !== 'focus_loss').map((v, i) => (
                     <div key={i} className="flex items-start gap-2 rounded-lg border border-slate-200 px-2.5 py-1.5">
                       <AlertTriangle
                         className={cn(

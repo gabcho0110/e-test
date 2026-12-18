@@ -94,6 +94,7 @@ export async function submitAttempt(opts: {
   const patch: Partial<Attempt> = {
     status: 'submitted',
     submittedAt: now,
+    answers: attempt.answers,
     autoScore,
     maxScore,
     totalScore: total,

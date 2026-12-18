@@ -5,7 +5,7 @@ import { rolesOf } from '../lib/roles'
 import { useOrgContext } from '../lib/hooks'
 import { db } from '../lib/db'
 import { fmtDateTime, p, pct } from '../lib/utils'
-import { gradeFor, passed, similarity } from '../lib/grading'
+import { autoScoreAttempt, gradeFor, passed, similarity } from '../lib/grading'
 import { gradeOpenAnswer } from '../lib/ai'
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, PageHeader, Progress, Select, Stat, Textarea, useToast } from '../components/ui'
 import type { Attempt, Question } from '../types'
@@ -31,6 +31,14 @@ export default function Grading() {
   const autoRate = attempts.data.length
     ? (attempts.data.filter((a) => a.status === 'graded').length / attempts.data.length) * 100
     : 0
+
+  // Recompute the automatic score from the stored answers so stale/zero scores are shown correctly.
+  const autoOf = (a: Attempt) => {
+    const exam = exams.data.find((e) => e.id === a.examId)
+    const partial = exam?.settings.partialCredit ?? true
+    const r = autoScoreAttempt(a.snapshot, a.answers, questions.data, partial)
+    return { autoScore: r.autoScore, maxScore: r.maxScore || a.maxScore }
+  }
 
   return (
     <div>
@@ -93,7 +101,10 @@ export default function Grading() {
                       <td className="td text-[12.5px]">{maps.examById.get(a.examId)?.title}</td>
                       <td className="td whitespace-nowrap text-[12px] text-slate-500">{fmtDateTime(a.submittedAt)}</td>
                       <td className="td">
-                        {a.autoScore} / {a.maxScore}
+                        {(() => {
+                          const auto = autoOf(a)
+                          return `${auto.autoScore} / ${auto.maxScore}`
+                        })()}
                       </td>
                       <td className="td">
                         <Badge tone="violet">{p(openCount, 'въпрос', 'въпроса')}</Badge>
@@ -143,9 +154,18 @@ function GradingPanel({ attempt, onClose }: { attempt: Attempt | null; onClose: 
   }
 
   const openItems = attempt.snapshot.filter((i) => questions.data.find((q) => q.id === i.questionId)?.type === 'open')
+  // Always recompute closed-question points from the stored answers (fixes any stale autoScore).
+  const recomputed = autoScoreAttempt(
+    attempt.snapshot,
+    attempt.answers,
+    questions.data,
+    exam?.settings.partialCredit ?? true,
+  )
+  const autoScore = recomputed.autoScore
+  const maxScore = recomputed.maxScore || attempt.maxScore
   const manualTotal = Object.values(scores).reduce((s, v) => s + v, 0)
-  const total = Math.round((attempt.autoScore + manualTotal) * 100) / 100
-  const percent = attempt.maxScore ? Math.round((total / attempt.maxScore) * 1000) / 10 : 0
+  const total = Math.round((autoScore + manualTotal) * 100) / 100
+  const percent = maxScore ? Math.round((total / maxScore) * 1000) / 10 : 0
 
   const askAi = async (q: Question, points: number) => {
     setAiBusy(q.id)
@@ -173,6 +193,8 @@ function GradingPanel({ attempt, onClose }: { attempt: Attempt | null; onClose: 
 
   const finalize = async () => {
     const patch = {
+      autoScore,
+      maxScore,
       manualScores: scores,
       manualScore: manualTotal,
       totalScore: total,
@@ -230,7 +252,6 @@ function GradingPanel({ attempt, onClose }: { attempt: Attempt | null; onClose: 
             if (!q) return null
             const ans = attempt.answers[q.id]
             const isOpen = q.type === 'open'
-            const autoPts = isOpen ? null : attempt.autoScore
             return (
               <div key={q.id} className={cn('rounded-lg border p-3.5', isOpen ? 'border-violet-200 bg-violet-50/30' : 'border-slate-200')}>
                 <div className="flex items-start justify-between gap-2">
@@ -357,12 +378,12 @@ function GradingPanel({ attempt, onClose }: { attempt: Attempt | null; onClose: 
               <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Резултат</p>
               <p className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">{percent}%</p>
               <p className="text-[12px] text-slate-500">
-                {total} от {attempt.maxScore} точки
+                {total} от {maxScore} точки
               </p>
               <div className="mt-3 space-y-1.5 text-[12px]">
                 <div className="flex justify-between">
                   <span className="text-slate-500">Автоматични</span>
-                  <span className="font-medium">{attempt.autoScore}</span>
+                  <span className="font-medium">{autoScore}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">Ръчни</span>

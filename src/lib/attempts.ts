@@ -24,7 +24,10 @@ export async function startAttempt(opts: {
     return { error: `Изпитът се отваря на ${new Date(exam.opensAt).toLocaleString('bg-BG')}.` }
   if (new Date(exam.closesAt) < now) return { error: 'Изпитът е приключил.' }
 
-  const mine = await db.list<Attempt>('attempts', { where: [['examId', '==', exam.id], ['userId', '==', userId]] })
+  // orgId is included so Firestore rules (sameOrg + own attempts) can verify the query.
+  const mine = await db.list<Attempt>('attempts', {
+    where: [['orgId', '==', orgId], ['examId', '==', exam.id], ['userId', '==', userId]],
+  })
   const running = mine.find((a) => a.status === 'in_progress')
   if (running) return { attempt: running }
 

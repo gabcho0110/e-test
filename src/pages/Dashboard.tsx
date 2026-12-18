@@ -57,9 +57,14 @@ export default function Dashboard() {
   const startExam = async (examId: string) => {
     const exam = exams.data.find((e) => e.id === examId)
     if (!exam) return
-    const res = await startAttempt({ exam, questions: questions.data, userId: session!.uid, orgId: session!.orgId })
-    if (res.error) return toast(res.error, 'error')
-    if (res.attempt) navigate(`/take/${res.attempt.id}`)
+    try {
+      const res = await startAttempt({ exam, questions: questions.data, userId: session!.uid, orgId: session!.orgId })
+      if (res.error) return toast(res.error, 'error')
+      if (res.attempt) navigate(`/take/${res.attempt.id}`)
+    } catch (err) {
+      console.error('[start exam]', err)
+      toast('Изпитът не можа да бъде започнат. Опитайте отново.', 'error')
+    }
   }
 
   const myAttempts = useMemo(

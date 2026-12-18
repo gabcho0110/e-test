@@ -193,6 +193,27 @@ export const db = {
     await Promise.all(rows.map((r) => db.create(col, r)))
   },
 
+  /** Real-time subscription to a single document. */
+  subscribeDoc<T>(col: string, id: string, cb: (row: T | null) => void): Unsubscribe {
+    if (getMode() === 'demo') {
+      const emit = () => cb((demoRead<Record<string, unknown>>(col).find((r) => r.id === id) as T) ?? null)
+      emit()
+      const set = listeners.get(col) ?? new Set()
+      set.add(emit)
+      listeners.set(col, set)
+      return () => set.delete(emit)
+    }
+    return onSnapshot(
+      doc(fs, col, id),
+      (snap) => {
+        cb(snap.exists() ? ({ id: snap.id, ...snap.data() } as T) : null)
+      },
+      (error) => {
+        console.error(`[db] document subscription failed for "${col}/${id}"`, error)
+      },
+    )
+  },
+
   /** Real-time subscription. In demo mode this is a local change emitter. */
   subscribe<T>(col: string, q: DbQuery | undefined, cb: (rows: T[]) => void): Unsubscribe {
     if (getMode() === 'demo') {

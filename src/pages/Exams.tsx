@@ -18,7 +18,7 @@ import {
 import { useAuth, can } from '../lib/auth'
 import { hasRole, isStudentView, isTeacherRestricted, ownsExam } from '../lib/roles'
 import { examPhase, examRoster, isExamVisibleToStudent, statusForWindow } from '../lib/exams'
-import { useOrgContext } from '../lib/hooks'
+import { useNow, useOrgContext } from '../lib/hooks'
 import { db } from '../lib/db'
 import { fmtDateTime, p, pct } from '../lib/utils'
 import { startAttempt } from '../lib/attempts'
@@ -41,6 +41,9 @@ export default function Exams() {
   const [tab, setTab] = useState<'all' | Exam['status']>('all')
   const [q, setQ] = useState('')
   const [deleting, setDeleting] = useState<Exam | null>(null)
+  // Ticks periodically so scheduled/active/closed phases change live without a refresh.
+  const now = useNow(15000)
+  const phaseOf = (e: Exam) => examPhase(e, now)
   const isStudent = isStudentView(session?.roles ?? [])
   const teacherOnly = isTeacherRestricted(session?.roles ?? [])
   const canManage = can(session?.roles, 'author')
@@ -55,12 +58,12 @@ export default function Exams() {
     let list = exams.data
     if (isStudent) {
       const me = users.data.find((u) => u.id === session?.uid)
-      list = list.filter((e) => examPhase(e) !== 'draft' && isExamVisibleToStudent(e, me))
+      list = list.filter((e) => phaseOf(e) !== 'draft' && isExamVisibleToStudent(e, me))
     }
-    if (tab !== 'all') list = list.filter((e) => examPhase(e) === tab)
+    if (tab !== 'all') list = list.filter((e) => phaseOf(e) === tab)
     if (q.trim()) list = list.filter((e) => e.title.toLowerCase().includes(q.toLowerCase()))
     return [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-  }, [exams.data, tab, q, isStudent, users.data, session?.uid])
+  }, [exams.data, tab, q, isStudent, users.data, session?.uid, now])
 
   const start = async (exam: Exam) => {
     try {
@@ -99,8 +102,8 @@ export default function Exams() {
     toast('Изпитът е копиран като чернова')
   }
 
-  const activeCount = exams.data.filter((e) => examPhase(e) === 'active').length
-  const upcomingCount = exams.data.filter((e) => examPhase(e) === 'scheduled').length
+  const activeCount = exams.data.filter((e) => phaseOf(e) === 'active').length
+  const upcomingCount = exams.data.filter((e) => phaseOf(e) === 'scheduled').length
   const submitted = attempts.data.filter((a) => a.status !== 'in_progress')
   const avg = submitted.length ? submitted.reduce((s, a) => s + a.percent, 0) / submitted.length : 0
 
@@ -151,8 +154,8 @@ export default function Exams() {
             { id: 'all', label: 'Всички', count: exams.data.length },
             { id: 'active', label: 'Активни', count: activeCount },
             { id: 'scheduled', label: 'Планирани', count: upcomingCount },
-            { id: 'draft', label: 'Чернови', count: exams.data.filter((e) => examPhase(e) === 'draft').length },
-            { id: 'closed', label: 'Приключили', count: exams.data.filter((e) => examPhase(e) === 'closed').length },
+            { id: 'draft', label: 'Чернови', count: exams.data.filter((e) => phaseOf(e) === 'draft').length },
+            { id: 'closed', label: 'Приключили', count: exams.data.filter((e) => phaseOf(e) === 'closed').length },
           ]}
           value={tab}
           onChange={setTab}
@@ -180,7 +183,7 @@ export default function Exams() {
               const best = done.length ? Math.max(...done.map((a) => a.percent)) : null
               const roster = examRoster(exam, users.data)
               const itemCount = exam.mode === 'fixed' ? exam.items.length : exam.poolCount
-              const phase = examPhase(exam)
+              const phase = phaseOf(exam)
               const assigned = !isStudent && assignedToMe(exam)
               const editable = !isStudent && ownsExam(exam, session)
               return (

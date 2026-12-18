@@ -28,7 +28,7 @@ import {
 import { useAuth, can } from '../lib/auth'
 import { isStudentView, rolesOf } from '../lib/roles'
 import { isExamVisibleToStudent, examRoster, examPhase } from '../lib/exams'
-import { useOrgContext } from '../lib/hooks'
+import { useNow, useOrgContext } from '../lib/hooks'
 import { startAttempt } from '../lib/attempts'
 import { fmtDate, fmtDateTime, p, pct, relativeTime } from '../lib/utils'
 import { passed, riskLabel, riskTone, scoreAnswer } from '../lib/grading'
@@ -45,14 +45,16 @@ export default function Dashboard() {
   const isStudent = isStudentView(session?.roles ?? [])
   const hasStudentRole = rolesOf(session).includes('student')
   const me = users.data.find((u) => u.id === session?.uid)
+  const now = useNow(15000)
+  const phaseOf = (e: typeof exams.data[number]) => examPhase(e, now)
 
   // Staff who also hold the student role still see the exams assigned to them.
   const assignedToMe = useMemo(() => {
     if (!hasStudentRole || isStudent) return []
     return exams.data
-      .filter((e) => examPhase(e) !== 'draft' && isExamVisibleToStudent(e, me))
+      .filter((e) => phaseOf(e) !== 'draft' && isExamVisibleToStudent(e, me))
       .sort((a, b) => a.opensAt.localeCompare(b.opensAt))
-  }, [hasStudentRole, isStudent, exams.data, me])
+  }, [hasStudentRole, isStudent, exams.data, me, now])
 
   const startExam = async (examId: string) => {
     const exam = exams.data.find((e) => e.id === examId)
@@ -78,12 +80,12 @@ export default function Dashboard() {
   const visibleExams = useMemo(() => {
     if (!isStudent) return exams.data
     const me = users.data.find((u) => u.id === session?.uid)
-    return exams.data.filter((e) => examPhase(e) !== 'draft' && isExamVisibleToStudent(e, me))
-  }, [exams.data, isStudent, session?.uid, users.data])
+    return exams.data.filter((e) => phaseOf(e) !== 'draft' && isExamVisibleToStudent(e, me))
+  }, [exams.data, isStudent, session?.uid, users.data, now])
 
-  const activeExams = visibleExams.filter((e) => examPhase(e) === 'active')
+  const activeExams = visibleExams.filter((e) => phaseOf(e) === 'active')
   const upcoming = visibleExams
-    .filter((e) => examPhase(e) === 'scheduled')
+    .filter((e) => phaseOf(e) === 'scheduled')
     .sort((a, b) => a.opensAt.localeCompare(b.opensAt))
     .slice(0, 4)
 
@@ -189,7 +191,7 @@ export default function Dashboard() {
           value={activeExams.length}
           icon={<Radio className="h-4 w-4" />}
           tone="green"
-          hint={p(visibleExams.filter((e) => examPhase(e) === 'scheduled').length, 'предстоящ', 'предстоящи')}
+          hint={p(visibleExams.filter((e) => phaseOf(e) === 'scheduled').length, 'предстоящ', 'предстоящи')}
         />
         <Stat
           label={isStudent ? 'Среден успех' : 'Подадени работи'}
@@ -225,7 +227,7 @@ export default function Dashboard() {
               const pending = my.some((a) => a.status === 'submitted')
               const done = my.filter((a) => a.status === 'graded')
               const best = done.length ? Math.max(...done.map((a) => a.percent)) : null
-              const phase = examPhase(exam)
+              const phase = phaseOf(exam)
               return (
                 <div key={exam.id} className="flex flex-col gap-2 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0">

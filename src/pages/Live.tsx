@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Clock, Eye, Radio, ShieldAlert, Trash2, UserCheck, Zap } from 'lucide-react'
 import { useAuth, can } from '../lib/auth'
-import { useOrgContext } from '../lib/hooks'
+import { useNow, useOrgContext } from '../lib/hooks'
 import { db } from '../lib/db'
 import { clock, fmtDateTime, fmtTime, relativeTime } from '../lib/utils'
 import { answerHasContent, riskLabel, riskTone, VIOLATION_LABELS } from '../lib/grading'
@@ -19,9 +19,18 @@ export default function Live() {
   const [forcing, setForcing] = useState<Attempt | null>(null)
   const [deleting, setDeleting] = useState<Exam | null>(null)
   const canDelete = can(session?.roles, 'author')
+  const now = useNow(15000)
+  const phaseOf = (e: Exam) => examPhase(e, now)
+
+  // Keep the opened live-session modal in sync with real-time attempt updates.
+  useEffect(() => {
+    if (!watching) return
+    const fresh = attempts.data.find((a) => a.id === watching.id)
+    if (fresh && fresh !== watching) setWatching(fresh)
+  }, [attempts.data, watching])
 
   const active = exams.data.filter(
-    (e) => examPhase(e) === 'active' || attempts.data.some((a) => a.examId === e.id && a.status === 'in_progress'),
+    (e) => phaseOf(e) === 'active' || attempts.data.some((a) => a.examId === e.id && a.status === 'in_progress'),
   )
 
   const rows = useMemo(

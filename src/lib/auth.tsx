@@ -97,6 +97,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let alive = true
     let unsub: (() => void) | undefined
+    const unsubs: (() => void)[] = []
 
     if (getMode() === 'demo') {
       if (!localStorage.getItem(SEED_FLAG)) {
@@ -109,6 +110,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } else {
       unsub = onAuthStateChanged(auth, async (user) => {
         if (!alive) return
+        unsubs.splice(0).forEach((fn) => fn())
         if (!user) {
           setSession(null)
           setProfile(null)
@@ -123,9 +125,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           p = await adoptInvitation(user.email, user.uid)
         }
         if (p) {
-          setProfile(p)
-          setOrg(await db.get<Organization>('organizations', p.orgId))
-          setSession(sessionFromProfile(p))
+          const initial = p
+          setProfile(initial)
+          setSession(sessionFromProfile(initial))
+          // Live updates: role/group changes and organisation/plan changes apply without reload.
+          unsubs.push(
+            db.subscribeDoc<UserProfile>('users', initial.id, (np) => {
+              if (!alive || !np) return
+              setProfile(np)
+              setSession(sessionFromProfile(np))
+            }),
+          )
+          if (initial.orgId) {
+            unsubs.push(
+              db.subscribeDoc<Organization>('organizations', initial.orgId, (o) => {
+                if (alive) setOrg(o)
+              }),
+            )
+          }
         } else {
           setSession({ uid: user.uid, email: user.email ?? '', displayName: user.displayName ?? '', role: 'student', roles: ['student'], orgId: '' })
         }
@@ -136,6 +153,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       alive = false
       unsub?.()
+      unsubs.splice(0).forEach((fn) => fn())
     }
   }, [hydrate])
 

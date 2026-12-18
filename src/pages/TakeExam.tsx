@@ -44,24 +44,56 @@ export default function TakeExam() {
   const submittedRef = useRef(false)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // ── load ──────────────────────────────────────────────────────────────────
+  // ── load (real-time) ──────────────────────────────────────────────────────
   useEffect(() => {
+    if (!attemptId) return
+    let alive = true
+    let unsubAttempt: (() => void) | undefined
+    let unsubExam: (() => void) | undefined
+    let unsubQuestions: (() => void) | undefined
+
     ;(async () => {
-      if (!attemptId) return
       const a = await db.get<Attempt>('attempts', attemptId)
+      if (!alive) return
       if (!a) {
         setLoading(false)
         return
       }
-      const e = await db.get<Exam>('exams', a.examId)
-      const qs = await db.list<Question>('questions', { where: [['orgId', '==', a.orgId]] })
       setAttempt(a)
-      setExam(e)
-      setQuestions(qs)
       setAnswers(a.answers ?? {})
-      setLoading(false)
       if (a.status !== 'in_progress') setResult(a)
+
+      unsubExam = db.subscribeDoc<Exam>('exams', a.examId, (e) => {
+        if (alive && e) setExam(e)
+      })
+      unsubQuestions = db.subscribe<Question>(
+        'questions',
+        { where: [['orgId', '==', a.orgId]] },
+        (qs) => {
+          if (alive) setQuestions(qs)
+        },
+      )
+      unsubAttempt = db.subscribeDoc<Attempt>('attempts', attemptId, (na) => {
+        if (!alive || !na) return
+        if (na.status !== 'in_progress') {
+          // Submitted by a teacher (live session) or already graded → show the result screen.
+          setAttempt((prev) => (prev ? { ...prev, ...na, answers: prev.answers } : na))
+          setResult(na)
+          if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+        } else {
+          // Keep the student's local answers; sync server-side fields (deadline, violations…).
+          setAttempt((prev) => (prev ? { ...na, answers: prev.answers } : na))
+        }
+      })
+      setLoading(false)
     })()
+
+    return () => {
+      alive = false
+      unsubAttempt?.()
+      unsubExam?.()
+      unsubQuestions?.()
+    }
   }, [attemptId])
 
   // ── timer ─────────────────────────────────────────────────────────────────
@@ -143,8 +175,9 @@ export default function TakeExam() {
   // ── submit ────────────────────────────────────────────────────────────────
   const doSubmit = useCallback(
     async (auto = false, reason: 'time' | 'tab' = 'time', override?: Attempt) => {
-      const current = override ?? attempt
-      if (!current || !exam || submittedRef.current) return
+      if (!attempt || !exam || submittedRef.current) return
+      // Always submit the latest local answers (state may be newer than the loaded attempt).
+      const current: Attempt = { ...(override ?? attempt), answers }
       submittedRef.current = true
       setSubmitting(true)
       setTabWarningOpen(false)
@@ -169,7 +202,7 @@ export default function TakeExam() {
             : 'Работата е предадена успешно',
       )
     },
-    [attempt, exam, questions, toast, session?.displayName],
+    [attempt, answers, exam, questions, toast, session?.displayName],
   )
 
   useEffect(() => {

@@ -133,6 +133,16 @@ export function useOrgContext() {
   return { users, groups, subjects, questions, exams, attempts, scales, certificates, maps }
 }
 
+/** Re-renders periodically so time-based states (exam opens/closes) update live. */
+export function useNow(intervalMs = 15000) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), intervalMs)
+    return () => clearInterval(t)
+  }, [intervalMs])
+  return now
+}
+
 export function useDebounced<T>(value: T, delay = 250) {
   const [v, setV] = useState(value)
   useEffect(() => {
